@@ -1,3 +1,9 @@
+# 로컬 데이터 — GitHub(소스코드)에 올리지 않음 (로드맵: 로컬 DB 저장)
+data/
+*.db
+*.db-journal
+*.sqlite
+
 # 비밀값 — 절대 커밋 금지 (로드맵 원칙 5)
 secrets/
 _cred_api.txt
