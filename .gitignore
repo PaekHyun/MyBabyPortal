@@ -1,0 +1,28 @@
+# 비밀값 — 절대 커밋 금지 (로드맵 원칙 5)
+secrets/
+_cred_api.txt
+*.key
+*.pem
+
+# 로컬 설정
+config.toml
+config.local.*
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Node
+node_modules/
+
+# OS / 편집기
+.DS_Store
+Thumbs.db
+*.swp
+
+# 도구 편집 백업 잔여물
+*.bak
+*.bak.lock
+*.bak.meta
