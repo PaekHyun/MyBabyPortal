@@ -58,11 +58,40 @@ def bd_line_height() -> float:
     return _lh("bd_line_height")
 
 
+# ── 영어 음성(말하기 평가) 설정 ──────────────────
+def english_pron_engine() -> str:
+    """발음평가 엔진: 'none'(없음) | 'azure'(Azure Speech·월 5시간 무료)."""
+    v = (_get("english_pron_engine") or "none").lower()
+    return v if v in ("none", "azure") else "none"
+
+
+def azure_region() -> str:
+    return _get("azure_speech_region") or ""
+
+
+def _azure_key() -> str:
+    return _get("azure_speech_key") or ""
+
+
+def speaking_available() -> bool:
+    """발음 API 키가 설정되어 말하기 평가를 쓸 수 있는 상태인가."""
+    return english_pron_engine() == "azure" and bool(_azure_key())
+
+
+def speaking_enabled() -> bool:
+    return (_get("english_speaking_enabled") or "0") == "1"
+
+
 @router.get("")
 def get_settings():
-    """설정 조회(비밀값 아님). 게시판·동기화 등 프론트가 읽는다."""
+    """설정 조회(비밀값은 제외 — 키는 존재 여부만). 프론트 공용."""
     return {"sync_minutes": sync_minutes(), "board_authors": board_authors(),
-            "pa_line_height": pa_line_height(), "bd_line_height": bd_line_height()}
+            "pa_line_height": pa_line_height(), "bd_line_height": bd_line_height(),
+            "english_pron_engine": english_pron_engine(),
+            "azure_speech_region": azure_region(),
+            "azure_key_set": bool(_azure_key()),
+            "speaking_available": speaking_available(),
+            "speaking_enabled": speaking_enabled()}
 
 
 @router.put("")
@@ -96,5 +125,26 @@ def update_settings(payload: dict):
                 raise HTTPException(400, "줄간격은 1.0~3.0 입니다")
             _set(key, str(v))
             changed[key] = v
+
+    # 영어 — 발음평가 엔진(Azure Speech Pronunciation)
+    if "english_pron_engine" in payload:
+        eng = str(payload["english_pron_engine"] or "none").lower()
+        if eng not in ("none", "azure"):
+            raise HTTPException(400, "발음평가 엔진은 none/azure 중 하나여야 합니다")
+        _set("english_pron_engine", eng)
+        changed["english_pron_engine"] = eng
+    if "azure_speech_region" in payload:
+        _set("azure_speech_region", str(payload["azure_speech_region"] or "").strip())
+        changed["azure_speech_region"] = True
+    if payload.get("azure_speech_key"):        # 빈 값이면 기존 키 유지
+        _set("azure_speech_key", str(payload["azure_speech_key"]).strip())
+        changed["azure_key_set"] = True
+    # 말하기 평가 사용 여부 — 키가 없으면 켤 수 없다
+    if "english_speaking_enabled" in payload:
+        want = 1 if payload["english_speaking_enabled"] else 0
+        if want and not speaking_available():
+            raise HTTPException(400, "발음 API 키/엔진이 설정되지 않아 말하기 평가를 켤 수 없습니다")
+        _set("english_speaking_enabled", "1" if want else "0")
+        changed["english_speaking_enabled"] = bool(want)
 
     return {"ok": True, "changed": changed}

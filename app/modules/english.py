@@ -65,6 +65,18 @@ def create_page(payload: dict):
     return {"id": cur.lastrowid}
 
 
+@router.get("/pages/{pid}/audio")
+def get_page_audio(pid: int):
+    """페이지 TTS 음성 서빙. 아직 없으면 404(프론트에서 비활성)."""
+    row = db.query_one("SELECT audio_path FROM english_pages WHERE id=?", (pid,))
+    if not row or not row["audio_path"]:
+        raise HTTPException(404, "audio not found")
+    try:
+        return utils.file_response(row["audio_path"], "audio/mpeg")
+    except FileNotFoundError:
+        raise HTTPException(404, "file missing")
+
+
 @router.patch("/pages/{pid}")
 def update_page(pid: int, payload: dict):
     sets, params = [], []

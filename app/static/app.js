@@ -785,36 +785,90 @@ async function viewProgress() {
 }
 
 // ── 모듈 6: 영어 ────────────────────────────────
+let ENSUB = "learn";   // 영어 탭 서브탭: learn(학습) / manage(자료관리)
+let ENPAGE = null;      // 학습 중인 페이지 인덱스
 async function viewEnglish() {
+  const v = view();
+  v.innerHTML = `<div class="row" style="margin-bottom:12px" id="enTabs"></div><div id="enBody"></div>`;
+  const tabs = $("#enTabs");
+  for (const [k, label] of [["learn", "🎧 학습"], ["manage", "🗂 자료관리"]]) {
+    const b = el(`<button class="${k === ENSUB ? "active" : ""}">${label}</button>`);
+    b.onclick = () => { ENSUB = k; viewEnglish(); };
+    tabs.appendChild(b);
+  }
+  if (ENSUB === "manage") return await enManage();
+  return await enLearn();
+}
+
+// ── 자료관리 서브탭 ──
+async function enManage() {
   const series = await api("/english/series");
   const books = await api("/english/books");
   const pages = await api("/english/pages");
-  const vocab = await api("/english/vocabulary");
-  const gam = await api("/english/gamification");
-  const v = view();
-  v.innerHTML = `
+  const body = $("#enBody");
+  body.innerHTML = `
     <div class="grid">
       <div class="card"><h3>시리즈</h3>
         <div class="row"><input class="grow" id="enSeries" placeholder="시리즈명"><button class="primary" id="enSeriesAdd">추가</button></div>
-        <ul>${series.series.map((s) => `<li>${esc(s.name)}</li>`).join("")}</ul></div>
+        <ul>${series.series.map((s) => `<li>${esc(s.name)}</li>`).join("") || "<li class='muted'>없음</li>"}</ul></div>
       <div class="card"><h3>책</h3>
         <div class="row"><select class="grow" id="enBookSeries">${series.series.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select>
         <input class="grow" id="enBook" placeholder="책 이름"><button class="primary" id="enBookAdd">추가</button></div>
-        <ul>${books.books.map((b) => `<li>${esc(b.name)}</li>`).join("")}</ul></div>
+        <ul>${books.books.map((b) => `<li>${esc(b.name)}</li>`).join("") || "<li class='muted'>없음</li>"}</ul></div>
       <div class="card"><h3>페이지/텍스트</h3>
         <div class="row"><select class="grow" id="enPageBook">${books.books.map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join("")}</select>
-        <button class="primary" id="enPageAdd">페이지+1</button></div>
-        <div class="muted">총 ${pages.pages.length}페이지 (OCR/TTS/STT 연동은 이후 단계)</div></div>
-      <div class="card"><h3>게이미피케이션</h3>
-        <div>${gam.all.map((g) => `<div class="row"><span>프로필 ${g.profile_id}</span> <span class="pill">Lv.${g.level}</span> <span class="tag">${g.points}pt · streak ${g.streak_current}</span></div>`).join("") || "<span class='muted'>기록 없음</span>"}</div></div>
-      <div class="card"><h3>나만의 단어장</h3>
-        <div class="row"><input class="grow" id="enWord" placeholder="단어"><input class="grow" id="enMean" placeholder="뜻"><button class="primary" id="enWordAdd">추가</button></div>
-        <ul>${vocab.vocabulary.map((w) => `<li><b>${esc(w.word)}</b> — ${esc(w.meaning || "")}</li>`).join("")}</ul></div>
+        <button class="primary" id="enPageAdd">+ 빈 페이지</button></div>
+        <div class="row" style="margin-top:6px"><input class="grow" id="enPageText" placeholder="문장을 붙여넣기"><button class="ghost" id="enTextAdd">텍스트로 추가</button></div>
+        <div class="muted" style="margin-top:6px">사진 업로드(OCR)·번역·TTS는 이후 단계입니다.</div>
+        <div class="muted">총 ${pages.pages.length}페이지</div></div>
     </div>`;
-  $("#enSeriesAdd").onclick = async () => { await post("/english/series", { name: $("#enSeries").value }); viewEnglish(); };
-  $("#enBookAdd").onclick = async () => { await post("/english/books", { series_id: $("#enBookSeries").value, name: $("#enBook").value }); viewEnglish(); };
-  $("#enPageAdd").onclick = async () => { await post("/english/pages", { book_id: $("#enPageBook").value, page_no: pages.pages.length + 1, ocr_text: "(예시 텍스트)" }); viewEnglish(); };
-  $("#enWordAdd").onclick = async () => { await post("/english/vocabulary", { word: $("#enWord").value, meaning: $("#enMean").value }); viewEnglish(); };
+  $("#enSeriesAdd").onclick = async () => { if (!$("#enSeries").value.trim()) return; await post("/english/series", { name: $("#enSeries").value }); viewEnglish(); };
+  $("#enBookAdd").onclick = async () => { if (!$("#enBook").value.trim()) return; await post("/english/books", { series_id: $("#enBookSeries").value, name: $("#enBook").value }); viewEnglish(); };
+  if ($("#enPageAdd")) $("#enPageAdd").onclick = async () => { await post("/english/pages", { book_id: $("#enPageBook").value, page_no: pages.pages.length + 1, ocr_text: "" }); viewEnglish(); };
+  if ($("#enTextAdd")) $("#enTextAdd").onclick = async () => { if (!$("#enPageText").value.trim()) return; await post("/english/pages", { book_id: $("#enPageBook").value, page_no: pages.pages.length + 1, ocr_text: $("#enPageText").value }); viewEnglish(); };
+}
+
+// ── 학습 서브탭 ──
+async function enLearn() {
+  const st = await api("/settings").catch(() => ({}));
+  const pages = await api("/english/pages");
+  const vocab = await api("/english/vocabulary");
+  const gam = await api("/english/gamification");
+  const body = $("#enBody");
+  const list = pages.pages;
+  if (!list.length) {
+    body.innerHTML = `<div class="card"><div class="muted">학습할 자료가 없습니다. 🗂 자료관리에서 먼저 추가하세요.</div></div>`;
+    return;
+  }
+  if (ENPAGE == null || ENPAGE >= list.length) ENPAGE = 0;
+  const p = list[ENPAGE];
+  const speakingOn = !!st.speaking_available;
+  body.innerHTML = `
+    <div class="card" style="margin-bottom:12px">
+      <div class="row" style="justify-content:space-between">
+        <button class="ghost" id="enPrev" ${ENPAGE === 0 ? "disabled" : ""}>◀</button>
+        <b>${ENPAGE + 1} / ${list.length} 페이지</b>
+        <button class="ghost" id="enNext" ${ENPAGE === list.length - 1 ? "disabled" : ""}>▶</button>
+      </div>
+      <div class="kid-cover" style="font-size:22px;line-height:1.7;margin-top:10px">${nl2br(p.ocr_text || "(빈 페이지)")}</div>
+      <div class="muted" style="margin-top:4px">${nl2br(p.translation || "")}</div>
+      <div class="row" style="margin-top:10px">
+        <button class="ghost" id="enPlay" ${p.audio_path ? "" : "disabled"}>🔊 읽어주기</button>
+        <label class="tag"><input type="checkbox" id="enSpeak" style="width:auto" ${speakingOn ? "" : "disabled"}> 🎙 말하기 평가</label>
+        <span class="muted">${speakingOn ? "문법+발음 채점" : "설정에서 발음 API 키를 넣으면 활성"}</span>
+      </div>
+      <div id="enSpeakBox" style="margin-top:8px"></div>
+    </div>
+    <div class="card"><h3>나만의 단어장</h3>
+      <div class="row"><input class="grow" id="enWord" placeholder="단어"><input class="grow" id="enMean" placeholder="뜻"><button class="primary" id="enWordAdd">추가</button></div>
+      <ul>${vocab.vocabulary.map((w) => `<li><b>${esc(w.word)}</b> — ${esc(w.meaning || "")}</li>`).join("") || "<li class='muted'>없음</li>"}</ul></div>
+    <div class="card"><h3>게이미피케이션</h3>
+      <div>${gam.all.map((g) => `<span class="tag">프로필 ${g.profile_id} · Lv.${g.level} · ${g.points}pt</span>`).join(" ") || "<span class='muted'>기록 없음</span>"}</div></div>`;
+  $("#enPrev").onclick = () => { ENPAGE--; enLearn(); };
+  $("#enNext").onclick = () => { ENPAGE++; enLearn(); };
+  $("#enPlay").onclick = () => { const a = new Audio(`${API}/english/pages/${p.id}/audio`); a.play().catch(() => {}); };
+  $("#enSpeak").onchange = (ev) => { $("#enSpeakBox").innerHTML = ev.target.checked ? `<div class="muted">🎙 녹음 버튼은 다음 단계에서 연결됩니다(문법+발음 카드).</div><button class="ghost" disabled>🎙 녹음(준비 중)</button>` : ""; };
+  $("#enWordAdd").onclick = async () => { await post("/english/vocabulary", { word: $("#enWord").value, meaning: $("#enMean").value, page_id: p.id }); enLearn(); };
 }
 
 // ── 모듈 7: 게시판 ──────────────────────────────
@@ -1051,6 +1105,38 @@ async function viewSettings() {
     $("#setPaLhSave").onclick = async () => {
       await _putSettings({ pa_line_height: parseFloat($("#setPaLh").value) });
       $("#setMsg").textContent = "저장했습니다.";
+    };
+  } else if (_setTab === "english") {
+    // 발음평가(Azure Speech Pronunciation) 설정 + 말하기 평가 on/off
+    const eng = st.english_pron_engine || "none";
+    const avail = !!st.speaking_available;              // 키 설정됨?
+    body.innerHTML = `<div class="card"><h3>영어 · 발음평가(말하기 채점)</h3>
+      <div class="row"><span class="muted">발음평가 엔진</span>
+        <select id="setPronEng" style="width:220px">
+          <option value="none" ${eng === "none" ? "selected" : ""}>없음 (STT 보조 점수)</option>
+          <option value="azure" ${eng === "azure" ? "selected" : ""}>Azure Speech Pronunciation (월 5시간 무료)</option>
+        </select></div>
+      <div class="row" style="margin-top:8px"><input id="setAzRegion" class="grow" placeholder="Azure 리전 (예: koreacentral)" value="${esc(st.azure_speech_region || "")}" />
+        <input id="setAzKey" type="password" class="grow" placeholder="${st.azure_key_set ? "키 설정됨 (변경 시에만 입력)" : "Azure Speech 키"}" /></div>
+      <div class="row" style="margin-top:8px"><button class="primary" id="setEngSave">발음평가 설정 저장</button></div>
+      <div class="muted" style="margin-top:8px">키는 서버 설정(settings)에 저장됩니다(git 제외). Azure 무료(F0) 월 5시간.</div>
+      <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
+      <label class="tag" style="opacity:${avail ? "1" : ".5"}">
+        <input type="checkbox" id="setSpeak" style="width:auto" ${st.speaking_enabled ? "checked" : ""} ${avail ? "" : "disabled"}> 말하기 평가 사용</label>
+      <div class="muted" style="margin-top:6px">${avail ? "키가 설정되어 말하기 평가를 켤 수 있습니다." : "발음 API 키가 설정되지 않아 말하기 평가를 켤 수 없습니다(체크박스 비활성)."}</div>
+      <div id="setMsg" class="muted" style="margin-top:8px"></div></div>`;
+    $("#setEngSave").onclick = async () => {
+      const pl = { english_pron_engine: $("#setPronEng").value, azure_speech_region: $("#setAzRegion").value.trim() };
+      const key = $("#setAzKey").value.trim();
+      if (key) pl.azure_speech_key = key;
+      await _putSettings(pl);
+      $("#setMsg").textContent = "저장했습니다.";
+      viewSettings();   // 키 설정 여부에 따라 체크박스 활성/비활성 갱신
+    };
+    const sp = $("#setSpeak");
+    if (sp && !sp.disabled) sp.onchange = async () => {
+      try { await _putSettings({ english_speaking_enabled: sp.checked }); $("#setMsg").textContent = "저장했습니다."; }
+      catch (e) { $("#setMsg").textContent = "발음 API 키를 먼저 설정하세요."; }
     };
   } else {
     body.innerHTML = `<div class="card"><div class="muted">준비 중입니다. 추후 수정 예정.</div></div>`;
