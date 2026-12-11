@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 
 from .. import config, db, llm, utils
 
@@ -43,6 +44,37 @@ def create_book(payload: dict):
         cur = c.execute("INSERT INTO english_books(series_id, name, kind) VALUES (?,?,?)",
                         (payload.get("series_id"), payload.get("name", ""), payload.get("kind", "read")))
         return {"id": cur.lastrowid}
+
+
+@router.post("/books/{book_id}/images")
+async def upload_book_images(book_id: int, files: list[UploadFile] = File(...)):
+    """책에 그림 여러 장을 업로드 → 페이지로 추가. **파일명 순서대로** page_no 부여.
+
+    그림 보고 말하기(picture) 자료용. 학습 트리에는 원본 파일명으로 표시된다.
+    """
+    b = db.query_one("SELECT * FROM english_books WHERE id=?", (book_id,))
+    if not b:
+        raise HTTPException(404, "book not found")
+    kind = b["kind"] or "read"
+    # 파일명 순 정렬(대소문자 무시)
+    parts = []
+    for uf in files:
+        data = await uf.read()
+        parts.append((uf.filename or "img.jpg", data))
+    parts.sort(key=lambda x: x[0].lower())
+    base = db.query_one("SELECT MAX(page_no) AS m FROM english_pages WHERE book_id=?", (book_id,))
+    n = (base["m"] or 0) if base else 0
+    saved = []
+    for fname, data in parts:
+        n += 1
+        meta = utils.save_upload("english", fname, data)
+        with db.tx() as c:
+            cur = c.execute(
+                "INSERT INTO english_pages(book_id, page_no, orig_name, image_path, kind, created_at) "
+                "VALUES (?,?,?,?,?,?)",
+                (book_id, n, utils.safe_name(fname), meta["rel_path"], kind, utils.now_iso()))
+            saved.append({"id": cur.lastrowid, "page_no": n, "orig_name": utils.safe_name(fname)})
+    return {"ok": True, "added": len(saved), "pages": saved}
 
 
 @router.get("/pages")
@@ -115,6 +147,23 @@ def get_page_image(pid: int):
         return utils.file_response(row["image_path"])
     except FileNotFoundError:
         raise HTTPException(404, "file missing")
+
+
+@router.delete("/pages/{pid}")
+def delete_page(pid: int):
+    """페이지(그림) 삭제 — 이미지 파일 + DB 행."""
+    row = db.query_one("SELECT image_path FROM english_pages WHERE id=?", (pid,))
+    if not row:
+        raise HTTPException(404, "page not found")
+    if row["image_path"]:
+        try:
+            utils.delete_file(row["image_path"])
+        except Exception:  # noqa: BLE001
+            pass
+    with db.tx() as c:
+        c.execute("DELETE FROM english_phrase_cache WHERE page_id=?", (pid,))
+        c.execute("DELETE FROM english_pages WHERE id=?", (pid,))
+    return {"ok": True}
 
 
 @router.patch("/pages/{pid}")

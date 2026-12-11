@@ -802,60 +802,77 @@ async function viewEnglish() {
 
 // ── 자료관리 서브탭 ──
 let ENMANKIND = "read";   // 자료관리: read(따라 읽기) / picture(그림 보고 말하기)
+let ENMODE = "picture";   // 학습 모드: picture / read / vocab
+let ENPLAYERS = {};        // 학습 트리: 시리즈 펼침
+let ENBOOKOPEN = {};       // 학습 트리: 책 펼침(페이지 썸네일)
+let ENLEVEL = 1;           // 그림 모드 단계(1~5)
+let ENVOPEN = {};          // 단어장 A/B/C 펼침(기본 접힘)
+let ENVSEL = null;         // 선택한 단어 id
+let ENVBLIND = true;       // 단어 뜻 가리기
+let ENVBLINDX = 0;         // (예약)
+const LEVEL_HINT = { 1: "아주 간단히", 2: "짧은 문장", 3: "문장 2~3개", 4: "조금 자세히", 5: "아주 자세히" };
 async function enManage() {
-  const kind = ENMANKIND;
+  const kind = ENMANKIND;                       // read | picture
+  const st = await api("/settings").catch(() => ({}));
   const series = await api("/english/series");
   const books = await api(`/english/books?kind=${kind}`);
-  const pages = await api(`/english/pages?kind=${kind}`);
+  const isPic = kind === "picture";
   const body = $("#enBody");
   body.innerHTML = `
     <div class="row" style="margin-bottom:10px"><span class="muted">자료 종류</span>
-      <select id="enManKind" style="width:220px">
+      <select id="enManKind" style="width:230px">
         <option value="read" ${kind === "read" ? "selected" : ""}>📖 따라 읽기 (그림+영어+번역)</option>
         <option value="picture" ${kind === "picture" ? "selected" : ""}>🖼 그림 보고 말하기 (그림만)</option>
       </select></div>
-    <div class="grid">
-      <div class="card"><h3>시리즈</h3>
-        <div class="row"><input class="grow" id="enSeries" placeholder="시리즈명"><button class="primary" id="enSeriesAdd">추가</button></div>
-        <ul>${series.series.map((s) => `<li>${esc(s.name)}</li>`).join("") || "<li class='muted'>없음</li>"}</ul></div>
-      <div class="card"><h3>책 (${kind === "read" ? "따라 읽기" : "그림"})</h3>
-        <div class="row"><select class="grow" id="enBookSeries">${series.series.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select>
-        <input class="grow" id="enBook" placeholder="책 이름"><button class="primary" id="enBookAdd">추가</button></div>
-        <ul>${books.books.map((b) => `<li>${esc(b.name)}</li>`).join("") || "<li class='muted'>없음</li>"}</ul></div>
-      <div class="card"><h3>${kind === "read" ? "페이지/텍스트" : "그림 페이지"}</h3>
-        <div class="row"><select class="grow" id="enPageBook">${books.books.map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join("")}</select>
-        <button class="primary" id="enPageAdd">+ 빈 페이지</button></div>
-        <div class="row" style="margin-top:6px"><input class="grow" id="enPageText" placeholder="문장을 붙여넣기"><button class="ghost" id="enTextAdd">텍스트로 추가</button></div>
-        <div class="muted" style="margin-top:6px">사진 업로드(OCR)·번역·TTS는 이후 단계입니다.</div>
-        <div class="muted">총 ${pages.pages.length}페이지</div></div>
-    </div>`;
-  $("#enManKind").onchange = (ev) => { ENMANKIND = ev.target.value; viewEnglish(); };
-  $("#enSeriesAdd").onclick = async () => { if (!$("#enSeries").value.trim()) return; await post("/english/series", { name: $("#enSeries").value }); viewEnglish(); };
-  $("#enBookAdd").onclick = async () => { if (!$("#enBook").value.trim()) return; await post("/english/books", { series_id: $("#enBookSeries").value, name: $("#enBook").value, kind }); viewEnglish(); };
-  if ($("#enPageAdd")) $("#enPageAdd").onclick = async () => { await post("/english/pages", { book_id: $("#enPageBook").value, page_no: pages.pages.length + 1, ocr_text: "", kind }); viewEnglish(); };
-  if ($("#enTextAdd")) $("#enTextAdd").onclick = async () => { if (!$("#enPageText").value.trim()) return; await post("/english/pages", { book_id: $("#enPageBook").value, page_no: pages.pages.length + 1, ocr_text: $("#enPageText").value, kind }); viewEnglish(); };
-}
+    <div class="card"><h3>책 (${isPic ? "그림" : "따라 읽기"}) 만들기</h3>
+      <div class="row"><select class="grow" id="enBookSeries">${series.series.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select>
+        <input class="grow" id="enBook" placeholder="책 이름 (예: Activity)">
+        <button class="primary" id="enBookAdd">책 추가</button></div>
+      <div class="muted" style="margin-top:4px">시리즈가 없으면 먼저 “시리즈 추가” 하세요.</div></div>
+    <div class="card" style="margin-top:12px"><h3>시리즈</h3>
+      <div class="row"><input class="grow" id="enSeries" placeholder="시리즈명"><button class="primary" id="enSeriesAdd">시리즈 추가</button></div>
+      <div style="margin-top:6px">${series.series.map((s) => `<span class="tag">${esc(s.name)}</span>`).join("") || "<span class='muted'>없음</span>"}</div></div>
+    <div class="card" style="margin-top:12px" id="enPagesBox"></div>`;
 
-// ── 학습 서브탭 ──
-let ENMODE = "picture";   // picture(그림 보고 말하기) / read(따라 읽기) / vocab(단어장)
-let ENPLAYERS = {};       // 시리즈(책) 트리 펼침 상태
-let ENVOPEN = {};         // 단어장 A/B/C 트리 펼침 상태(기본 접힘)
-let ENVSEL = null;        // 선택한 단어장 항목 id
-let ENVBLIND = true;      // 단어 학습: 뜻 가리기
-let ENLEVEL = 3;          // 그림 보고 말하기 설명 단계(1 간단 ~ 5 자세히)
-const LEVEL_HINT = { 1: "아주 간단히 말해요", 2: "간단히 말해요", 3: "보통으로 말해요", 4: "자세히 말해요", 5: "아주 자세히 말해요" };
-async function enLearn() {
-  const st = await api("/settings").catch(() => ({}));
-  const body = $("#enBody");
-  body.innerHTML = `<div class="row" style="margin-bottom:12px" id="enModeTabs"></div><div id="enModeBody"></div>`;
-  const mt = $("#enModeTabs");
-  for (const [k, label] of [["picture", "🖼 그림 보고 말하기"], ["read", "📖 따라 읽기"], ["vocab", "📓 단어장"]]) {
-    const b = el(`<button class="${k === ENMODE ? "active" : ""}">${label}</button>`);
-    b.onclick = () => { ENMODE = k; enLearn(); };
-    mt.appendChild(b);
+  $("#enManKind").onchange = (ev) => { ENMANKIND = ev.target.value; enManage(); };
+  $("#enSeriesAdd").onclick = async () => { const n = $("#enSeries").value.trim(); if (!n) return; await post("/english/series", { name: n }); enManage(); };
+  $("#enBookAdd").onclick = async () => {
+    const name = $("#enBook").value.trim(); if (!name) return;
+    const sid = $("#enBookSeries").value; if (!sid) { alert("시리즈를 먼저 추가하세요"); return; }
+    await post("/english/books", { series_id: parseInt(sid, 10), name, kind });
+    enManage();
+  };
+  await renderBookPages();
+
+  async function renderBookPages(selBook) {
+    const bks = (await api(`/english/books?kind=${kind}`)).books || [];
+    const box = $("#enPagesBox");
+    if (!bks.length) { box.innerHTML = `<h3>페이지</h3><div class="muted">위에서 책을 먼저 추가하세요.</div>`; return; }
+    const bid = selBook || bks[0].id;
+    const pgs = (await api(`/english/pages?book_id=${bid}`)).pages || [];
+    box.innerHTML = `<h3>페이지 <span class="muted">(${bks.find((b) => b.id === bid).name})</span></h3>
+      <div class="row"><span class="muted">책</span>
+        <select id="enPBook" style="width:220px">${bks.map((b) => `<option value="${b.id}" ${b.id === bid ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>
+        <input type="file" id="enPFiles" accept="image/*" multiple>
+        <button class="primary" id="enPAdd">${isPic ? "+ 그림 추가" : "+ 페이지(그림) 추가"}</button></div>
+      <div class="muted" style="margin-top:4px">여러 장 선택 시 <b>파일명 순서</b>대로 추가됩니다.${isPic ? "" : " (영어 텍스트·번역은 OCR/번역 단계에서 채웁니다)"}</div>
+      <div style="margin-top:8px">${pgs.map((pg) => `<div class="row" style="align-items:center;padding:2px 0">
+        <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:44px;height:44px;object-fit:cover;border-radius:6px" onerror="this.style.visibility='hidden'">
+        <span>${esc(pg.orig_name || pg.text_en || pg.ocr_text || ("페이지 " + pg.page_no))}</span>
+        <button class="ghost" data-pdel="${pg.id}" style="margin-left:auto">✕</button></div>`).join("") || "<div class='muted'>페이지 없음</div>"}</div>`;
+    $("#enPBook").onchange = (ev) => renderBookPages(parseInt(ev.target.value, 10));
+    box.querySelectorAll(".thumb").forEach((im) => im.onclick = () => lightbox(im.dataset.src));
+    $("#enPAdd").onclick = async () => {
+      const f = $("#enPFiles").files; if (!f || !f.length) { alert("그림을 선택하세요"); return; }
+      await upload(`/english/books/${bid}/images`, f);
+      renderBookPages(bid);
+    };
+    box.querySelectorAll("[data-pdel]").forEach((bt) => bt.onclick = async () => {
+      if (!confirm("이 페이지를 삭제할까요?")) return;
+      await api(`/english/pages/${bt.dataset.pdel}`, { method: "DELETE" }).catch(() => {});
+      renderBookPages(bid);
+    });
   }
-  if (ENMODE === "vocab") return await enVocab(st);
-  return await enPages(st);
 }
 
 // ── 모드 A/B: 그림 보고 말하기 / 따라 읽기 ──
@@ -875,11 +892,20 @@ async function enPages(st) {
   if (ENPAGE == null || ENPAGE >= list.length) ENPAGE = 0;
   const p = list[ENPAGE];
   const bookName = (books.books.find((b) => b.id === p.book_id) || {}).name || "(책)";
+  // 오른쪽 트리: 시리즈 > 책 > (펼치면 페이지 작은 썸네일)
   const tree = series.series.map((s) => {
     const bs = books.books.filter((b) => b.series_id === s.id);
+    if (!bs.length) return "";
     const open = ENPLAYERS[s.id] !== false;
     return `<div style="margin-top:4px"><button class="ghost" data-src="${s.id}" style="padding:2px 4px">${open ? "▾" : "▸"} ${esc(s.name)}</button>` +
-      (open ? bs.map((b) => `<div style="margin-left:10px"><button class="ghost" data-book="${b.id}" style="padding:1px 4px">📕 ${esc(b.name)}</button></div>`).join("") : "") + `</div>`;
+      (open ? bs.map((b) => {
+        const bo = ENBOOKOPEN[b.id] === true;
+        const bpages = list.filter((x) => x.book_id === b.id).sort((a, z) => (a.page_no || 0) - (z.page_no || 0));
+        return `<div style="margin-left:10px"><button class="ghost" data-book="${b.id}" style="padding:1px 4px">${bo ? "▾" : "▸"} 📕 ${esc(b.name)}</button>` +
+          (bo ? bpages.map((pg) => `<div style="margin-left:12px;display:flex;align-items:center;gap:6px;padding:1px 0">
+            <img class="thumb" data-go="${pg.id}" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:34px;height:26px;object-fit:cover;border-radius:4px" onerror="this.style.visibility='hidden'">
+            <button class="ghost" data-go="${pg.id}" style="padding:1px 4px;text-align:left">${esc(pg.orig_name || ("p" + (pg.page_no || "")))}</button></div>`).join("") : "") + `</div>`;
+      }).join("") : "") + `</div>`;
   }).join("");
   body.innerHTML = `
     <div class="grid" style="grid-template-columns:1fr 240px;gap:12px">
@@ -915,7 +941,8 @@ async function enPages(st) {
   const stage = $("#enStage");
   const img = p.image_path ? `<img class="thumb" style="max-width:100%;max-height:320px" src="${API}/english/pages/${p.id}/image">` : "";
   if (ENMODE === "picture") {
-    stage.innerHTML = img + `<div class="muted" style="margin-top:6px">사진을 보고 영어로 말해 보세요.</div>`;
+    stage.innerHTML = img + `<div class="muted" style="margin-top:6px">사진을 보고 영어로 말해 보세요.</div><div id="enPicText" style="margin-top:8px"></div>`;
+    loadPictureDesc(p, stage);
   } else {
     stage.innerHTML = img + `<div class="kid-cover" style="font-size:20px;line-height:1.7">${nl2br(p.ocr_text || "(빈 페이지)")}</div>` +
       `<div class="muted" style="margin-top:4px">${nl2br(p.translation || "")}</div>`;
@@ -932,6 +959,8 @@ async function enPages(st) {
     const rate = parseFloat($("#enRate").value) || 1;
     if (ENMODE === "picture") {
       const d = await getPictureDesc(p.id, ENLEVEL);   // 캐시/생성
+      const box = stage.querySelector("#enPicText");
+      if (d && box) box.innerHTML = d.text_en ? `<div class="kid-cover" style="font-size:20px;line-height:1.6">${nl2br(d.text_en)}</div>` + (d.text_ko ? `<div class="muted" style="margin-top:4px">${nl2br(d.text_ko)}</div>` : "") + `<div class="muted" style="margin-top:4px">${d.cached ? "저장된 설명(캐시)" : "AI가 생성해 저장함"}</div>` : "";
       if (d && d.text_en) { speakText(d.text_en, rate); return; }
     }
     const a = new Audio(`${API}/english/pages/${p.id}/audio?rate=${rate}&level=${ENLEVEL}`);

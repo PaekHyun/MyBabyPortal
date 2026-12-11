@@ -181,6 +181,7 @@ CREATE TABLE IF NOT EXISTS english_pages (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     book_id     INTEGER,
     page_no     INTEGER,
+    orig_name   TEXT,                    -- 업로드 원본 파일명(정렬·트리 표시)
     ocr_text    TEXT,
     translation TEXT,
     audio_path  TEXT,
@@ -345,6 +346,7 @@ def migrate() -> None:
         _add_column_if_missing(conn, "diary_kid_media", "group_id", "TEXT")
         _add_column_if_missing(conn, "diary_parents_entries", "cover_media_id", "INTEGER")
         _add_column_if_missing(conn, "english_pages", "image_path", "TEXT")
+        _add_column_if_missing(conn, "english_pages", "orig_name", "TEXT")
         _add_column_if_missing(conn, "english_vocabulary", "meanings", "TEXT")
         _add_column_if_missing(conn, "english_vocabulary", "en_defs", "TEXT")
         _add_column_if_missing(conn, "english_books", "kind", "TEXT DEFAULT 'read'")
