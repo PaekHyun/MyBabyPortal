@@ -1,0 +1,141 @@
+"""모듈 6 — 영어 수업 도구 (snap2read_v2 재사용 + 채점·게이미피케이션).
+
+MVP: 시리즈>책>페이지 트리 저장 + 텍스트/번역 + 단어장 + 게이미피케이션.
+OCR/TTS/STT/LLM 실제 연동은 후속 단계(여기서는 저장/조회 골격 + LLM 설정).
+"""
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException
+
+from .. import config, db, utils
+
+router = APIRouter(prefix="/api/v1/english", tags=["english"])
+
+
+# ── 트리: 시리즈/책/페이지 ────────────────────────
+@router.get("/series")
+def list_series():
+    return {"series": [dict(r) for r in db.query("SELECT * FROM english_series ORDER BY name")]}
+
+
+@router.post("/series")
+def create_series(payload: dict):
+    with db.tx() as c:
+        cur = c.execute("INSERT INTO english_series(name) VALUES (?)", (payload.get("name", ""),))
+        return {"id": cur.lastrowid}
+
+
+@router.get("/books")
+def list_books(series_id: int | None = None):
+    if series_id:
+        rows = db.query("SELECT * FROM english_books WHERE series_id=? ORDER BY name", (series_id,))
+    else:
+        rows = db.query("SELECT * FROM english_books ORDER BY name")
+    return {"books": [dict(r) for r in rows]}
+
+
+@router.post("/books")
+def create_book(payload: dict):
+    with db.tx() as c:
+        cur = c.execute("INSERT INTO english_books(series_id, name) VALUES (?,?)",
+                        (payload.get("series_id"), payload.get("name", "")))
+        return {"id": cur.lastrowid}
+
+
+@router.get("/pages")
+def list_pages(book_id: int | None = None):
+    if book_id:
+        rows = db.query("SELECT * FROM english_pages WHERE book_id=? ORDER BY page_no", (book_id,))
+    else:
+        rows = db.query("SELECT * FROM english_pages ORDER BY id")
+    return {"pages": [dict(r) for r in rows]}
+
+
+@router.post("/pages")
+def create_page(payload: dict):
+    done = payload.get("book_id")
+    with db.tx() as c:
+        cur = c.execute(
+            "INSERT INTO english_pages(book_id, page_no, ocr_text, translation, audio_path, created_at) "
+            "VALUES (?,?,?,?,?,?)",
+            (payload.get("book_id"), payload.get("page_no"), payload.get("ocr_text", ""),
+             payload.get("translation", ""), payload.get("audio_path"), utils.now_iso()))
+    # 페이지 1건 = 학습 1세션으로 간주해 게이미피케이션 갱신(간단 규칙)
+    _bump_gamification(payload.get("profile_id"))
+    return {"id": cur.lastrowid}
+
+
+@router.patch("/pages/{pid}")
+def update_page(pid: int, payload: dict):
+    sets, params = [], []
+    for f in ["ocr_text", "translation", "page_no"]:
+        if f in payload:
+            sets.append(f"{f} = ?"); params.append(payload[f])
+    if sets:
+        params.append(pid)
+        with db.tx() as c:
+            c.execute(f"UPDATE english_pages SET {', '.join(sets)} WHERE id = ?", tuple(params))
+    return {"ok": True}
+
+
+# ── 단어장(모듈 8 연동은 노트 쪽 append로) ─────────
+@router.get("/vocabulary")
+def list_vocab(profile_id: int | None = None):
+    if profile_id:
+        rows = db.query("SELECT * FROM english_vocabulary WHERE profile_id=? ORDER BY created_at DESC", (profile_id,))
+    else:
+        rows = db.query("SELECT * FROM english_vocabulary ORDER BY created_at DESC")
+    return {"vocabulary": [dict(r) for r in rows]}
+
+
+@router.post("/vocabulary")
+def add_vocab(payload: dict):
+    with db.tx() as c:
+        cur = c.execute("INSERT INTO english_vocabulary(profile_id, word, meaning, page_id, created_at) "
+                        "VALUES (?,?,?,?,?)",
+                        (payload.get("profile_id"), payload.get("word", ""),
+                         payload.get("meaning", ""), payload.get("page_id"), utils.now_iso()))
+    return {"id": cur.lastrowid}
+
+
+# ── 게이미피케이션 ───────────────────────────────
+def _bump_gamification(profile_id):
+    if not profile_id:
+        return
+    with db.tx() as c:
+        row = c.execute("SELECT * FROM gamification WHERE profile_id=?", (profile_id,)).fetchone()
+        if row is None:
+            c.execute("INSERT INTO gamification(profile_id, streak_current, streak_best, level, points, updated_at) "
+                      "VALUES (?,?,?,?,?,?)", (profile_id, 1, 1, 1, 10, utils.now_iso()))
+        else:
+            pts = (row["points"] or 0) + 10
+            level = 1 + pts // 100
+            c.execute("UPDATE gamification SET points=?, level=?, updated_at=? WHERE profile_id=?",
+                      (pts, level, utils.now_iso(), profile_id))
+
+
+@router.get("/gamification")
+def gamification(profile: int | None = None):
+    if profile:
+        row = db.query_one("SELECT * FROM gamification WHERE profile_id=?", (profile,))
+        return dict(row) if row else {"profile_id": profile, "streak_current": 0, "level": 1, "points": 0}
+    return {"all": [dict(r) for r in db.query("SELECT * FROM gamification")]}
+
+
+# ── LLM/STT 공급자 설정 (설정창) ──────────────────
+@router.get("/settings/llm")
+def get_llm_settings():
+    row = db.query_one("SELECT value FROM settings WHERE key='llm'")
+    import json
+    val = json.loads(row["value"]) if row else {}
+    cred_exists = config.CRED_FILE.exists()
+    return {"settings": val, "cred_file": str(config.CRED_FILE), "cred_present": cred_exists}
+
+
+@router.put("/settings/llm")
+def put_llm_settings(payload: dict):
+    import json
+    with db.tx() as c:
+        c.execute("INSERT INTO settings(key, value) VALUES('llm', ?) "
+                  "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(payload, ensure_ascii=False),))
+    return {"ok": True}

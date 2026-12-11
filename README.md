@@ -1,0 +1,102 @@
+# MyBabyPortal
+
+가족 포털 웹앱 — 미니PC에서 FastAPI + SQLite로 실행하고, **집 안 LAN(WiFi)**으로 PC·거실 모니터·폰·태블릿에서 접속합니다. (외부 노출 없음, LAN 전용)
+
+> 실행·설치 방법은 **[SETUP.md](SETUP.md)**, 구글 캘린더 연동은 **[docs/GoogleCalendar-Setup.md](docs/GoogleCalendar-Setup.md)** 를 참고하세요.
+
+---
+
+## 1. 한눈에 보기
+- **프레임워크 최소화**: FastAPI + SQLite + 바닐라 JS SPA (프론트 빌드 단계 없음)
+- **데이터 위치**: 텍스트·메타 = `data/portal.db`(SQLite), 첨부 = `data/files/`, 재생성 산출물 = `data/exports/`
+- **비밀값**: `data/secrets/` (예: `google_calendar.json`, `google_token.json`, `_cred_api.txt`) — git 제외
+- **디자인**: Paperlogy 폰트 + 따뜻한 파스텔 테마
+
+## 2. 모듈 구성
+| # | 모듈 | 상태 |
+|---|---|---|
+| 1 | 통합 홈 화면 (기념일 D-Day·일정·일기·게시판 위젯) | 동작 |
+| 2 | Calendar (구글 캘린더 연동 + 첨부/백업, 기념일 D-Day) | 동작 |
+| 3 | 아이 일기장 (사진·음성, 캘린더형) | 동작 |
+| 4 | 엄마아빠 일기장 (음성·무드·좋아요/댓글, 캘린더형) | 동작 |
+| 5 | 아이 수업 진도 | 틀만(구현 미정) |
+| 6 | 영어 수업 도구 (트리·단어장·LLM 설정) | 동작 |
+| 7 | 가족 소통 게시판 (메모·공지·투표·체크리스트·SSE) | 동작 |
+| 8 | 노트 | 기본 동작 |
+| 9 | 통합 검색 (초성/자모 랭킹) | 동작 |
+| 10 | 연간 앨범 (PDF 내보내기) | 동작 |
+| ⚙️ | 설정 (동기화 주기 · 글쓴이 이름 · 줄간격) | 동작 |
+
+## 3. 주요 기능
+- **캘린더**: 월 그리드, 날짜 클릭 → 우측 패널, **+일정**(캘린더 선택), 파일 첨부, **구글 캘린더 연동**(여러 캘린더 동시 표시, 🔄 전체 동기화)
+- **기념일 D-Day**: 매년(당일 D-Day, 이전 D-n, 지나면 D-365) / 1회성(과거 D+n, 미래 D-n), **매년** 옵션. 홈 위젯에도 표시
+- **일기(아이·부모)**: 캘린더형, 사진 업로드·**대표그림**·클릭 확대·삭제, **날짜 수정**, 음성 녹음. **구글 캘린더 양방향**(생성/수정/삭제/내용 미러, 로컬 우선·백그라운드)
+- **게시판**: 글/메모/공지 구분, **[수정] 가능**, 줄바꿈 표시, 글쓴이 **드롭다운**(설정 목록), 투표·체크리스트·실시간(SSE)
+- **검색/앨범**: 초성 검색, 기간별 PDF 앨범
+- **⚙️ 설정**: 구글 동기화 주기(5~120분, 5분 단위), 게시판 글쓴이 이름, 게시판·부모일기 **줄간격**(1.0~3.0)
+
+## 4. 빠른 시작
+```bash
+conda create -n mybabyportal python=3.12 -y
+conda activate mybabyportal
+cd MyBabyPortal
+pip install -r requirements.txt
+python serve.py                 # http://127.0.0.1:8788
+# 또는 HTTPS(자체 서명, 폰·마이크용):
+python serve.py https           # https://<LAN-IP>:8788
+```
+→ 브라우저에서 http://127.0.0.1:8788 (자세한 내용은 [SETUP.md](SETUP.md))
+
+## 5. 폴더 구조
+```
+MyBabyPortal/
+├─ app/            # 서버(FastAPI) + 정적 SPA(app/static) + perspective_crop.py(내장 크롭)
+├─ data/           # (git 제외) portal.db · files/ · exports/ · secrets/ · certs/(TLS)
+├─ docs/           # 설계·가이드 문서
+├─ scripts/        # 점검·스모크 스크립트
+├─ fonts/          # Paperlogy (무료 폰트, git 포함)
+├─ requirements.txt
+├─ run.bat
+├─ serve.py        # 실행 스크립트(HTTP/HTTPS)
+├─ SETUP.md
+└─ README.md       # 이 문서
+```
+
+## 6. LAN 접속 (폰·태블릿·거실 모니터)
+**가장 쉬움 — 자체 서명 HTTPS로 한번에:**
+```bash
+python serve.py https     # 0.0.0.0 바인딩 + 자체 서명 인증서 자동 생성
+```
+→ 폰에서 `https://<미니PC-LAN-IP>:8788` (경고 시 "고급 → 계속"). **마이크 녹음도 동작**합니다.
+
+수동으로 하려면:
+1. 서버를 **0.0.0.0**으로 실행: `set PORTAL_HOST=0.0.0.0` 후 `python -m uvicorn app.main:app --host 0.0.0.0 --port 8788`
+2. 다른 기기에서 `http://<미니PC-LAN-IP>:8788` 접속
+3. 방화벽이 막으면 **관리자 PowerShell**에서 인바운드 허용:
+   ```powershell
+   New-NetFirewallRule -DisplayName "MyBabyPortal 8788" -Direction Inbound `
+     -Protocol TCP -LocalPort 8788 -Action Allow -Profile Private -RemoteAddress LocalSubnet
+   ```
+- ⚠️ 평문 HTTP(`http://`)는 모바일 Chrome이 **https로 강제**하고 **마이크를 차단**합니다 → **`python serve.py https`** 를 사용하세요.
+- 인증서는 `data/certs/`에 자동 생성되며 git에 올라가지 않습니다.
+- **"안전하지 않음" 경고 없애기**: 기기별 인증서 신뢰 등록은 [SETUP.md §4.2](SETUP.md) 참고. 폰에서는 `https://<LAN-IP>:8788/api/v1/tls/cert` 로 인증서를 바로 내려받을 수 있습니다.
+
+## 7. 변경 이력 (요약)
+- 캘린더 월 그리드 · 날짜 클릭 패널 · 일정 등록/수정/삭제(5분 단위, 종료=시작+1시간) · 첨부
+- 구글 캘린더 연동(OAuth + **양방향**): 포털→구글 **즉시**, 구글→포털 **주기(sync_minutes)** + 수동 🔄(일기 포함)
+- 여러 캘린더(main 목록) 통합 표시 · 캘린더별 색/범례 필터 · 이름 자동 · **기간 일정** 각 날짜 표시
+- 기념일 D-Day(매년/1회성) · 홈 위젯(1회성 D+ 포함)
+- **아이/부모 일기**: 캘린더형, 사진 업로드(크롭 선택/기본 끔)·대표그림·확대·삭제, **날짜 수정**(달력 피커), 구글 **종일 일정 미러**(생성/수정/삭제/내용)
+- **구글 양방향 동기화**: 포털→구글(미러) + 구글→포털(수정·삭제 반영, `mirror_dirty`로 로컬 편집 보호), 미반영분 자동 재시도
+- **일기 저장 안정화**: 미러를 백그라운드로 분리(저장 지연/실패 해소), 중복 생성 방지(항목별 락)
+- **게시판**: 글 수정 UI, 종류 라벨(글/메모/공지), 시간 표시 `T` 제거, 줄바꿈 표시, 글쓴이 드롭다운
+- **⚙️ 설정 탭**: 동기화 주기·글쓴이 이름·줄간격(게시판/부모일기). 관리자 코드 없이 진입
+- Paperlogy 폰트 + 따뜻한 파스텔 테마 · 비밀값 `data/secrets/` 이관
+- 성능: 캘린더 조회 날짜 필터·N+1 제거·구글 목록 캐시
+- **자체 서명 HTTPS**(`python serve.py https`) — 모바일 접속·마이크
+- **원근 크롭 소스 내장**(`app/perspective_crop.py`) — 별도 clone 불필요
+
+## 8. 문서
+- 설치·실행·LAN·HTTPS·방화벽: **[SETUP.md](SETUP.md)**
+- 구글 캘린더 연동: **[docs/GoogleCalendar-Setup.md](docs/GoogleCalendar-Setup.md)**
+- 모듈별 설계·**구현 현황**: `docs/Module1~10*.md`, `docs/Module11-설정.md`, `docs/roadmap.md`

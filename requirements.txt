@@ -1,0 +1,39 @@
+# MyBabyPortal — 실행 의존성 (Miniforge / pip)
+#
+# 설치(둘 중 하나):
+#   conda create -n mybabyportal python=3.12 -y
+#   conda activate mybabyportal
+#   pip install -r requirements.txt
+#   (또는 conda로도 가능: conda install fastapi uvicorn httpx pillow reportlab python-multipart)
+#
+# 실행:
+#   cd MyBabyPortal
+#   python serve.py            (http://127.0.0.1:8788)
+#   python serve.py https      (https://<LAN-IP>:8788, 자체 서명 — 모바일/마이크용)
+#   (또는  uvicorn app.main:app / run.bat 더블클릭)
+
+# ── 필수(웹 서버·파일 업로드·이미지/PDF) ─────────────────────
+fastapi==0.136.1
+uvicorn==0.46.0
+python-multipart==0.0.27      # File/UploadFile(사진·음성 업로드)에 필요
+pillow==12.1.1                # 썸네일·이미지 처리
+reportlab==4.4.10             # 연간 앨범 PDF 생성
+httpx==0.28.1                 # 구글 캘린더 REST 호출
+cryptography                  # 자체 서명 HTTPS 인증서 자동 생성(python serve.py https)
+
+# ── 아이 일기 '서버 자동 원근 크롭' ─────────────────────
+# 크롭 소스는 프로젝트에 내장되어 있다(app/perspective_crop.py — git 포함).
+# 아래 둘만 설치하면 업로드 시 원근 보정이 자동 동작한다.
+# (버전은 환경에 맞게 pip이 자동 선택)
+# 미설치 시에는 원본 이미지만 저장되고 포털은 정상 동작한다.
+opencv-python
+numpy
+
+# ── 선택: 개발/테스트 ────────────────────────────────────────
+# pytest
+
+# ── 선택(후속 단계 — 영어 수업 도구 OCR/TTS/STT) ──────────────
+# paddlepaddle, paddleocr     # 사진 글자인식(OCR)
+# edge-tts                    # 읽어주기(TTS)
+# faster-whisper              # 음성인식(STT, 로컬)
+# (GPU 사용 시: paddlepaddle-gpu 등 — 설치 안내는 각 패키지 문서 참고)

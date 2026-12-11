@@ -1,0 +1,218 @@
+# MyBabyPortal 설치 · 실행 가이드
+
+> 가족 포털(웹) — 미니PC에서 실행하고 **집 안 LAN(WiFi)**으로 PC·거실 모니터·폰·태블릿에서 접속합니다.
+> **외부(집 밖) 노출 없음**(LAN 전용). 데이터는 `data/`(로컬 DB + 첨부)에 저장되고 git에는 올라가지 않습니다.
+
+---
+
+## 1. 사전 준비
+- **Miniforge**(또는 Anaconda) 설치 — `conda` 사용 가능
+- Python **3.12 권장**(3.10~3.12 무난)
+- (선택) 구글 캘린더 연동 → 먼저 [GoogleCalendar-Setup.md](docs/GoogleCalendar-Setup.md) 참고
+
+---
+
+## 2. 설치 (Miniforge 가상환경)
+```bash
+conda create -n mybabyportal python=3.12 -y
+conda activate mybabyportal
+
+cd MyBabyPortal
+pip install -r requirements.txt
+```
+- `requirements.txt` = 필수 패키지(fastapi, uvicorn, python-multipart, pillow, reportlab, httpx) + 아이일기 자동크롭용(opencv-python, numpy)
+- conda로 설치해도 됩니다:
+  `conda install fastapi uvicorn httpx pillow reportlab python-multipart`
+  (opencv·numpy는 `conda install -c conda-forge opencv numpy` 권장)
+
+---
+
+## 3. 실행
+저장소 루트(`MyBabyPortal`) 폴더에서 (가상환경 활성화 상태):
+
+**① 가장 쉬움 — `run.bat` 더블클릭**
+```bat
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8788
+```
+
+**② 터미널에서 직접**
+```bash
+cd MyBabyPortal
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8788
+```
+
+**②-b HTTPS(자체 서명) — 모바일에서 접속·녹음할 때 (권장)**
+```bash
+cd MyBabyPortal
+python serve.py https          # https://<LAN-IP>:8788 (0.0.0.0 바인딩, 자체 서명 인증서 자동 생성)
+# 또는
+set PORTAL_SSL=1 && python serve.py
+#   http 로만 쓰려면:  python serve.py            (http://127.0.0.1:8788)
+```
+- 인증서는 `data/certs/`에 **자동 생성**(cryptography 사용, openssl 불필요). SAN에 localhost·127.0.0.1·이 PC의 LAN IP 포함.
+- 폰에서 `https://192.168.x.x:8788` 접속 → **"안전하지 않음" 경고 → 고급 → 계속** 1회.
+- 이 방식이면 **모바일 Chrome의 https 강제 포워딩 문제와 마이크(녹음) 차단이 모두 해결**됩니다.
+- 인증서를 새로 만들려면 `data/certs/` 를 지우고 다시 실행.
+
+**③ 모듈로 실행**
+```bash
+cd MyBabyPortal
+python -m app.main
+```
+
+- ⚠️ `python app/main.py` 처럼 **파일 경로로 직접** 실행하면 상대 import(`from . import ...`) 때문에 실패할 수 있습니다 → 위 ①~③ 중 하나를 사용하세요.
+- 창에 `Uvicorn running on http://127.0.0.1:8788` 이 뜨면 성공.
+- 브라우저에서 **http://127.0.0.1:8788** 접속.
+- 종료: 서버 창에서 **Ctrl+C**.
+
+> 첫 실행 시 `data/portal.db`(SQLite)와 폴더 구조가 **자동 생성**됩니다. 별도 준비 불필요.
+
+---
+
+## 4. 접속 주소 · 포트
+| 항목 | 값 | 변경 방법(환경변수) |
+|---|---|---|
+| 호스트 | `127.0.0.1` | `PORTAL_HOST` |
+| 포트 | `8788` | `PORTAL_PORT` |
+| 외부접속 base | 자동 | `PORTAL_BASE_URL` (QR/딥링크용) |
+
+- 같은 PC: **http://127.0.0.1:8788**
+- 같은 공유기의 폰/태블릿: 미니PC의 **LAN IP** 사용 → `http://192.168.x.x:8788`
+  - ⚠️ **마이크(음성 일기)는 `127.0.0.1` 또는 https에서만** 허용됩니다. 폰에서 녹음하려면 **HTTPS**(§3 ②-b / §4.1)로 접속하세요.
+
+### 4.1 LAN(pc·폰·태블릿)에서 접속하려면
+1. 서버를 **0.0.0.0**으로 실행(127.0.0.1은 그 PC에서만 접속됨):
+   ```bat
+   set PORTAL_HOST=0.0.0.0
+   python -m uvicorn app.main:app --host 0.0.0.0 --port 8788
+   ```
+   또는 **HTTPS로 한번에**(권장) : `python serve.py https`
+2. 이 PC의 IPv4 주소 확인: `ipconfig` → 예: `192.168.0.10`
+3. 다른 기기 브라우저: `http://192.168.0.10:8788` (HTTPS면 `https://...`)
+
+> 모바일 Chrome이 `http://` 주소를 **https로 강제**하면 `chrome://settings/security`에서 "항상 보안 연결"을 끄거나, **`python serve.py https`** 로 진짜 HTTPS로 띄우세요. 후자는 **마이크 녹음도 가능**해집니다.
+
+### 4.2 "안전하지 않음" 경고 없애기 — 인증서를 기기에 신뢰 등록
+자체 서명 인증서는 기본적으로 경고가 뜹니다. `data/certs/server.crt` 를 **각 기기의 신뢰할 수 있는 루트(CA)** 로 설치하면 경고가 사라집니다. (한 번만 하면 됨)
+
+> 인증서 파일: `data/certs/server.crt` (서버 PC에 있음). 또는 서버가 켜져 있으면 브라우저에서 **`https://<LAN-IP>:8788/api/v1/tls/cert`** 를 열어 **바로 내려받을 수 있습니다**(폰에서 설치하기 편함).
+
+**Windows (서버 PC·PC)**
+1. `server.crt` 더블클릭 → **인증서 설치** → 저장 위치 **로컬 컴퓨터**
+2. **모든 인증서를 다음 저장소에** → **신뢰할 수 있는 루트 인증 기관** → 완료
+3. 브라우저 재시작 → 경고 없음
+
+**Android (Chrome)**
+1. `server.crt` 를 폰으로 전송(메일·USB·서버 내려받기)
+2. `설정 → 보안 및 개인정보 → 추가 설정 → 자격 증명/암호화 → 인증서 설치 → CA 인증서`
+3. `server.crt` 선택 → 경고 확인 → 설치
+4. Chrome 완전 종료 후 재실행 → 경고 없음
+   (제조사에 따라 메뉴 위치가 다름: "자물쇠·보안 → 암호화 및 자격 증명")
+
+**iPhone / iPad (Safari·Chrome)**
+1. `server.crt` 열기(AirDrop·메일) → **프로파일 다운로드됨** → `설정 → 일반 → VPN 및 기기 관리` 에서 **설치**
+2. `설정 → 일반 → 정보 → 인증서 신뢰 설정` → **MyBabyPortal** 을 **켜기**
+3. Safari 재실행 → 경고 없음
+
+**내려받기**
+서버가 켜져 있으면 폰·PC 브라우저에서 **`https://<LAN-IP>:8788/api/v1/tls/cert`** 를 열면 인증서 파일(`mybabyportal.crt`)이 바로 내려받아집니다. 또는 서버 PC의 `data/certs/server.crt` 파일을 직접 복사하세요.
+
+> IP가 바뀌면(공유기 재할당 등) 인증서의 SAN과 어긋나 경고가 다시날 수 있습니다. `data/certs/` 를 지우고 `python serve.py https` 를 다시 실행하면 새 IP로 재생성됩니다.
+
+### 4.3 방화벽 열기 (LAN 접속이 안 될 때)
+
+**관리자 PowerShell**에서 사설망으로만 허용(권장):
+```powershell
+New-NetFirewallRule -DisplayName "MyBabyPortal 8788" -Direction Inbound `
+  -Protocol TCP -LocalPort 8788 -Action Allow -Profile Private -RemoteAddress LocalSubnet
+```
+- 확인: `Get-NetTCPConnection -LocalPort 8788 -State Listen` → `0.0.0.0:8788` 이어야 LAN 가능
+- 다른 기기에서: `Test-NetConnection 192.168.0.10 -Port 8788` → `TcpTestSucceeded: True`
+- 되돌리기: `Remove-NetFirewallRule -DisplayName "MyBabyPortal 8788"`
+- GUI: `wf.msc` → 인바운드 규칙 → 새 규칙 → 포트 → TCP 8788 → 허용
+- ⚠️ `0.0.0.0`는 같은 WiFi의 누구나 접속 가능 → **Private + LocalSubnet** 제한 유지
+
+---
+
+## 5. 폴더 구조
+```
+MyBabyPortal/    # 저장소 루트(python serve.py)
+├─ app/            # 서버·프론트(FastAPI + 정적 SPA, app/static)
+├─ data/           # (git 제외) portal.db + files/ 첨부 + secrets/(인증정보) + certs/(TLS)
+├─ docs/           # 설계 문서, 가이드
+├─ fonts/          # Paperlogy (무료 폰트, git 포함)
+├─ scripts/        # 점검·스모크 스크립트
+├─ requirements.txt
+├─ run.bat
+├─ serve.py        # 실행 스크립트(HTTP/HTTPS)
+├─ SETUP.md        # 이 문서
+└─ README.md       # 개요·기능 요약
+```
+
+---
+
+## 6. 첫 사용 점검
+1. 브라우저에서 홈 화면이 뜨는지
+2. **캘린더** 탭 → 날짜 클릭 → 오른쪽 패널 → **+ 일정** 등록
+3. **아이 일기 / 부모 일기** 탭 → **+ 일기**(저장 시에만 생성됨) → 사진·**🎙 음성**(127.0.0.1로 접속)
+4. **게시판 / 노트 / 검색** 탭 동작
+5. 서버 창 로그에 에러가 없는지
+
+---
+
+## 7. 구글 캘린더 연동 (선택)
+→ **[GoogleCalendar-Setup.md](docs/GoogleCalendar-Setup.md)** 참고
+- 요약: Cloud에서 OAuth(데스크톱 앱) 발급 → `data/secrets/google_calendar.json` 작성 → `/api/v1/calendar/oauth/start` 접속 → 동의 → 캘린더 탭의 **🔄 구글 동기화** 버튼(또는 `POST /api/v1/calendar/sync?calendar=main&full=true`)
+- 여러 캘린더(가족·정민·현·시연 등)는 `calendar_ids.main` 목록으로 지정하면 **한 화면에 통합 표시**됩니다.
+- **주기 자동 동기화**: 서버가 켜져 있는 동안 `sync_minutes`(기본 10분)마다 구글 변경분을 자동으로 가져옵니다(`0`이면 끔).
+- 포털에서 만든 일정은 **즉시** 구글에도 생성됩니다(수동 동기화 불필요).
+
+---
+
+## 8. 자주 겪는 문제
+| 증상 | 조치 |
+|---|---|
+| `python` 인식 안 됨 | Miniforge Prompt에서 실행 / PATH 확인 / `conda activate mybabyportal` |
+| 실행 시 `ModuleNotFoundError` | `pip install -r requirements.txt` 재실행(가상환경 활성 상태에서) |
+| 화면이 안 바뀜 | **강력 새로고침(F5)** — 프론트 캐시 (`app.js?v=` 올림) |
+| 마이크(녹음) 무반응 | 미리보기 창은 마이크 차단 → **http://127.0.0.1:8788** 또는 HTTPS로 직접 열고 "허용" |
+| 폰/태블릿에서 안 열림 | 서버를 `--host 0.0.0.0`으로 실행 + §4.3 방화벽 규칙 추가 |
+| "안전하지 않음" 경고 | §4.2 기기별 인증서 신뢰 등록(폰은 `/api/v1/tls/cert` 내려받기) |
+| 폰에서 https로 강제 이동 | 평문 http 대신 **`python serve.py https`** 사용(§3 ②-b) |
+| 캘린더가 느림 | 날짜 필터가 적용되는지 확인(이미 최적화됨). 구글 동기화는 🔄 버튼 사용 |
+| 구글 동기화 실패 | [GoogleCalendar-Setup.md](docs/GoogleCalendar-Setup.md) §7(문제 해결) |
+| 포트 충돌 | `PORTAL_PORT` 환경변수로 다른 포트 지정 |
+
+---
+
+## 9. 상태 확인(헬스체크)
+- `http://127.0.0.1:8788/api/health` → `{"ok": true, "version": "..."}`
+- 구글 연결 상태: `http://127.0.0.1:8788/api/v1/calendar/status`
+
+
+---
+
+## 10. 사진 원근 크롭(그림 일기) — 선택
+
+아이 일기의 **그림 사진 자동 원근 보정** 기능입니다. 크롭 소스는 **프로젝트에 포함되어 있어(git) 별도 clone이 필요 없습니다.**
+
+### 10.1 필요한 것 — opencv 한 줄
+크롭은 `opencv-python`이 있을 때만 동작합니다. **없어도 포털은 정상 동작**(원본만 저장)합니다.
+```bash
+conda activate mybabyportal
+pip install opencv-python numpy
+```
+(`requirements.txt`에도 포함되어 있어 `pip install -r requirements.txt` 로 함께 설치됩니다.)
+
+### 10.2 동작 확인
+```bash
+python -c "import cv2; print('cv2', cv2.__version__)"
+```
+아이 일기에서 사진을 올리면 **업로드 시 서버가 자동으로 원근 보정**해 `cropped` 이미지를 저장합니다.
+보정 여부는 업로드 응답의 `crop_status`가 `ok`(보정됨) / `original_only`(원본만)로 확인할 수 있습니다.
+
+### 10.3 (참고) 외부 PerspectiveCrop을 쓰고 싶다면
+기본은 **프로젝트 내부 소스(`app/perspective_crop.py`)** 를 사용합니다. 다른 버전을 쓰려면:
+- 환경변수로 경로 지정: `set PORTAL_PERSPECTIVE_CROP=D:\path\PerspectiveCrop`
+- 또는 저장소 **형제 폴더** `PerspectiveCrop/`에 두면 자동으로 인식됩니다.
+탐색 순서: **내장(app/) → 환경변수 → 형제 폴더**.

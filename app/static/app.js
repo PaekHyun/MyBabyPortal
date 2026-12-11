@@ -1,0 +1,1071 @@
+// MyBabyPortal SPA — 모듈별 화면을 해시 라우팅으로 렌더링.
+const API = "/api/v1";
+const $ = (s, el = document) => el.querySelector(s);
+const el = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstChild; };
+const esc = (s) => (s ?? "").toString().replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// 개행 보존(esc 후 줄바꿈만 <br> 로). 사용자 입력 표시용.
+const nl2br = (s) => esc(s).replace(/\r?\n/g, "<br>");
+const today = () => new Date().toISOString().slice(0, 10);
+async function api(path, opts) {
+  const r = await fetch(API + path, opts);
+  if (!r.ok) throw new Error((await r.text()).slice(0, 200));
+  return r.headers.get("content-type")?.includes("json") ? r.json() : r;
+}
+async function post(path, body) {
+  return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+}
+async function patch(path, body) {
+  return api(path, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+}
+async function upload(path, files) {
+  const fd = new FormData();
+  for (const f of files) fd.append("files", f);
+  return api(path, { method: "POST", body: fd });
+}
+
+const TABS = [
+  ["home", "홈"], ["calendar", "캘린더"], ["kid", "아이 일기"], ["parents", "부모 일기"],
+  ["progress", "진도"], ["english", "영어"], ["board", "게시판"], ["notes", "노트"],
+  ["search", "검색"], ["album", "앨범"], ["settings", "⚙️"],
+];
+const view = () => $("#view");
+
+function renderTabs() {
+  const cur = location.hash.slice(1) || "home";
+  const nav = $("#tabs");
+  nav.innerHTML = "";
+  for (const [key, label] of TABS) {
+    const b = el(`<button class="${key === cur ? "active" : ""}">${label}</button>`);
+    b.onclick = () => { location.hash = key; };
+    nav.appendChild(b);
+  }
+}
+
+// ── 모듈 1: 홈 ────────────────────────────────
+async function viewHome() {
+  const d = await api("/home/widgets");
+  const v = view();
+  const kd = d.key_dates.map((k) => `<li><span class="pill">${esc(k.dday || "")}</span>${esc(k.label)} <span class="tag">${esc(k.date)}</span></li>`).join("") || `<li class="muted">예정된 기념일 없음</li>`;
+  const ev = d.events.map((e) => `<li>${esc(e.summary || "(제목없음)")} <span class="tag">${esc(fmtWhen(e.start_at))}</span></li>`).join("") || `<li class="muted">일정 없음</li>`;
+  const ki = d.diary_kid.map((x) => `<li>${esc(x.diary_date)} ${esc(x.title || "")}</li>`).join("") || `<li class="muted">없음</li>`;
+  const pa = d.diary_parents.map((x) => `<li>${esc(x.diary_date)} ${esc(x.author)} ${esc(x.title || "")}</li>`).join("") || `<li class="muted">없음</li>`;
+  const bd = d.board.map((x) => `<li>${esc(x.author)} ${esc((x.body || "").slice(0, 50))}</li>`).join("") || `<li class="muted">없음</li>`;
+  const gm = d.gamification.map((g) => `<li>Lv.${g.level} · ${g.points}pt</li>`).join("") || `<li class="muted">기록 없음</li>`;
+  v.innerHTML = `
+    <div class="card" style="margin-bottom:16px">
+      <div class="big">${esc(d.today)}</div>
+      <div class="muted">가족 허브 · 왼쪽 탭에서 각 모듈로 이동</div>
+    </div>
+    <div class="grid">
+      <div class="card"><h3>기념일 · D-Day</h3><ul>${kd}</ul></div>
+      <div class="card"><h3>다가오는 일정</h3><ul>${ev}</ul></div>
+      <div class="card"><h3>아이 일기</h3><ul>${ki}</ul></div>
+      <div class="card"><h3>부모 일기</h3><ul>${pa}</ul></div>
+      <div class="card"><h3>가족 게시판</h3><ul>${bd}</ul></div>
+      <div class="card"><h3>영어 진행</h3><ul>${gm}</ul></div>
+    </div>`;
+}
+
+// ── 모듈 2: 캘린더 (월 그리드) ──────────────────
+let CAL = { y: new Date().getFullYear(), m: new Date().getMonth(), sel: null, hidden: {}, catalog: [], labels: {}, colors: {} };
+const CAL_COLORS = ["#e88f6a", "#7aa8e8", "#7ac78f", "#c58ff0", "#e8bd5f", "#e87aa8"];
+const calIndex = (cid) => {
+  if (!cid || cid === "local") return -1;
+  const i = CAL.catalog.findIndex((c) => c.id === cid);
+  return i < 0 ? -1 : i;
+};
+const calName = (cid) => {
+  if (!cid || cid === "local") return "로컬";
+  if (CAL.labels[cid]) return CAL.labels[cid];
+  const i = CAL.catalog.findIndex((c) => c.id === cid);
+  if (i >= 0) return CAL.catalog[i].name || "캘린더";
+  return "@" in cid ? cid.split("@")[0].slice(0, 12) + "…" : cid;
+};
+const pad2 = (n) => String(n).padStart(2, "0");
+// 일정이 해당 날짜에 걸쳐 있는지(기간 일정 포함). 날짜는 YYYY-MM-DD 문자열 비교.
+const coversDate = (e, ds) => {
+  const s = (e.start_at || "").slice(0, 10);
+  if (!s) return false;
+  let en = (e.end_at || e.start_at || "").slice(0, 10) || s;
+  // 구글 종일(all-day) 일정은 종료일이 배타적(다음날) → 하루 앞으로 보정
+  if (e.is_all_day && en > s) {
+    const d = new Date(en + "T00:00"); d.setDate(d.getDate() - 1);
+    en = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
+  return s <= ds && ds <= (en < s ? s : en);
+};
+// ISO8601(2026-12-09T21:00:00+09:00)을 보기 좋게: '2026-12-09 21:00'
+const fmtWhen = (s) => {
+  if (!s) return "";
+  return String(s).replace("T", " ").slice(0, 16);
+};
+// datetime-local 입력용 변환 및 +1시간 계산
+const toInput = (iso) => (iso && iso.includes("T")) ? iso.replace(" ", "T").slice(0, 16) : "";
+const addHour = (s) => {
+  if (!s || s.length < 16) return "";
+  const d = new Date(s);
+  if (isNaN(d.getTime())) return "";
+  d.setHours(d.getHours() + 1);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+
+async function viewCalendar() {
+  const v = view();
+  const y = CAL.y, m = CAL.m;
+  const first = new Date(y, m, 1);
+  const startDow = first.getDay();
+  const daysInMonth = new Date(y, m + 1, 0).getDate();
+  const from = `${y}-${pad2(m + 1)}-01`;
+  const to = `${y}-${pad2(m + 1)}-${pad2(daysInMonth)}`;
+  const d = await api(`/calendar/events?from=${from}&to=${to}T23:59`);
+  const kd = await api("/calendar/key-dates");
+  const cat = await api("/calendar/calendars").catch(() => ({ catalog: [] }));
+  CAL.catalog = (cat.catalog && cat.catalog.length) ? cat.catalog : (cat.discovered || []);
+  CAL.labels = {};
+  CAL.catalog.forEach((c) => { CAL.labels[c.id] = c.name || "캘린더"; });
+  const evs = d.events.filter((e) => !CAL.hidden[e.calendar_id]), kds = kd.key_dates;
+  const td = today();
+  const sel = CAL.sel || td;
+
+  const cells = [];
+  for (let i = 0; i < startDow; i++) {
+    const dt = new Date(y, m, i - startDow + 1);
+    cells.push(cellHTML(dt, true, evs, kds, td, sel));
+  }
+  for (let day = 1; day <= daysInMonth; day++) {
+    cells.push(cellHTML(new Date(y, m, day), false, evs, kds, td, sel));
+  }
+  while (cells.length % 7 !== 0) {
+    const dt = new Date(y, m, daysInMonth + (cells.length - startDow - daysInMonth) + 1);
+    cells.push(cellHTML(dt, true, evs, kds, td, sel));
+  }
+
+  // 선택한 날짜의 일정(오른쪽 패널)
+  const dayEvs = evs.filter((e) => coversDate(e, sel));
+  const dayKds = kds.filter((k) => k.date === sel || (k.recurring && (k.date || "").slice(5) === sel.slice(5)));
+  const sp = sel.split("-");
+  const dowName = ["일", "월", "화", "수", "목", "금", "토"][new Date(sel + "T00:00").getDay()];
+  const dayRows = dayEvs.map((e) => `<li data-ev="${esc(e.id)}" style="cursor:pointer">
+      <b>${esc((e.start_at || "").slice(11, 16) || "종일")}</b> ${esc(e.summary || "(제목없음)")}
+      <span class="tag">${esc(calName(e.calendar_id))}</span>
+      ${e.location ? `<span class="tag">· ${esc(e.location)}</span>` : ""}
+      ${(e.attachments && e.attachments.length) ? `📎${e.attachments.length}` : ""}
+    </li>`).join("") || `<li class="muted">일정 없음</li>`;
+  const dayKdRows = dayKds.map((k) => `<li>🎉 <b>${esc(k.label)}</b> <span class="tag">${esc(k.dday || "")}</span></li>`).join("");
+  const krows = kds.map((k) => `<li>${esc(k.date)} <b>${esc(k.label)}</b> <span class="tag">${esc(k.dday || "")}</span>${k.recurring ? ' <span class="tag">매년</span>' : ""} <button class="ghost" data-kddel="${k.id}">x</button></li>`).join("") || `<li class="muted">없음</li>`;
+
+  v.innerHTML = `
+    <div class="cal-bar">
+      <button class="sw" id="calPrev">‹</button>
+      <div class="m">${y}년 ${m + 1}월</div>
+      <button class="sw" id="calNext">›</button>
+      <button class="ghost" id="calToday">오늘</button>
+      <button class="ghost" id="calSync" title="구글 캘린더 + 일기를 다시 맞춥니다">🔄 구글 동기화</button>
+      <span class="muted">날짜를 클릭하면 오른쪽에 그 날의 일정이 표시됩니다.</span>
+    </div>
+    <div class="cal-legend">${CAL.catalog.map((c, i) => {
+      const on = !CAL.hidden[c.id];
+      const col = CAL_COLORS[i % CAL_COLORS.length];
+      const inkStyle = on ? `color:${col};background:${col}1f;border-color:${col}` : "";
+      return `<span class="chip ${on ? "on" : "off"}" data-cat="${esc(c.id)}" style="${inkStyle}"><span class="dot" style="background:${col}"></span>${esc(c.name || "캘린더")}</span>`;
+    }).join("")}</div>
+    <div class="cal-side">
+      <div>
+        <div class="cal-week">${["일", "월", "화", "수", "목", "금", "토"].map((w, i) => `<div class="${i === 0 ? "sun" : i === 6 ? "sat" : ""}">${w}</div>`).join("")}</div>
+        <div class="cal-grid">${cells.join("")}</div>
+      </div>
+      <div>
+        <div class="card" style="margin-bottom:16px">
+          <div class="row" style="justify-content:space-between">
+            <h3 style="margin:0">${parseInt(sp[1])}월 ${parseInt(sp[2])}일 (${dowName})</h3>
+            <button class="primary" id="calAddBtn">+ 일정</button>
+          </div>
+          <ul style="margin-top:10px">${dayRows}</ul>
+          ${dayKdRows ? `<ul>${dayKdRows}</ul>` : ""}
+        </div>
+        <div class="card">
+          <h3>기념일 · D-Day</h3>
+          <ul>${krows}</ul>
+          <div class="row" style="margin-top:10px">
+            <input class="grow" id="kdLabel" placeholder="기념일 이름" />
+            <input id="kdY" inputmode="numeric" placeholder="년" maxlength="4" style="flex:0 0 72px;text-align:center" />
+            <input id="kdM" inputmode="numeric" placeholder="월" maxlength="2" style="flex:0 0 52px;text-align:center" />
+            <input id="kdD" inputmode="numeric" placeholder="일" maxlength="2" style="flex:0 0 52px;text-align:center" />
+            <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="kdRecurring" checked /> 매년</label>
+            <button class="ghost" id="kdAdd">추가</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+
+  v.querySelector("#calPrev").onclick = () => { CAL.m--; if (CAL.m < 0) { CAL.m = 11; CAL.y--; } viewCalendar(); };
+  v.querySelector("#calNext").onclick = () => { CAL.m++; if (CAL.m > 11) { CAL.m = 0; CAL.y++; } viewCalendar(); };
+  v.querySelector("#calToday").onclick = () => { const n = new Date(); CAL.y = n.getFullYear(); CAL.m = n.getMonth(); CAL.sel = td; viewCalendar(); };
+  v.querySelector("#calSync").onclick = async (ev) => {
+    const b = ev.currentTarget; b.disabled = true; const old = b.textContent; b.textContent = "동기화 중…";
+    try {
+      const r = await api("/calendar/sync?calendar=main&full=true", { method: "POST" });
+      const d = r.diary || {};
+      const extra = (d.kid_mirrored != null) ? ` · 일기(등록 ${(d.kid_mirrored||0)+(d.parent_mirrored||0)}, 반영 ${(d.kid_edited||0)+(d.parent_edited||0)})` : "";
+      b.textContent = `완료(${r.upserted})${extra}`;
+    } catch (e) { b.textContent = "실패"; alert("동기화 실패: " + (e.message || e)); }
+    setTimeout(() => { b.textContent = old; b.disabled = false; }, 1500);
+    viewCalendar();
+  };
+  v.querySelector("#calAddBtn").onclick = () => openEventDialog(sel);
+  v.querySelectorAll("[data-cat]").forEach((ch) => ch.onclick = () => {
+    const id = ch.dataset.cat;
+    if (CAL.hidden[id]) delete CAL.hidden[id]; else CAL.hidden[id] = true;
+    viewCalendar();
+  });
+  v.querySelectorAll("[data-date]").forEach((c) => c.onclick = (e) => {
+    if (e.target.closest("[data-ev]")) return;
+    CAL.sel = c.dataset.date; viewCalendar();
+  });
+  v.querySelectorAll("[data-ev]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); openEventDetail(b.dataset.ev); });
+  v.querySelector("#kdAdd").onclick = async () => {
+    const label = $("#kdLabel").value.trim();
+    const y = $("#kdY").value, m = $("#kdM").value, dd = $("#kdD").value;
+    if (!label) return alert("기념일 이름을 입력하세요");
+    if (!y || !m || !dd) return alert("연/월/일을 모두 입력하세요");
+    const dateVal = `${y.padStart(4, "0")}-${m.padStart(2, "0")}-${dd.padStart(2, "0")}`;
+    await post("/calendar/key-dates", { label, date: dateVal, recurring: $("#kdRecurring").checked });
+    viewCalendar();
+  };
+  // 연/월/일 자동 이동(4자리 채우면 월로, 2자리 채우면 일로)
+  [["#kdY", 4, "#kdM"], ["#kdM", 2, "#kdD"], ["#kdD", 2, null]].forEach(([sel, mx, nxt]) => {
+    const inp = v.querySelector(sel); if (!inp) return;
+    inp.oninput = () => {
+      inp.value = inp.value.replace(/[^0-9]/g, "").slice(0, mx);
+      if (nxt && inp.value.length === mx) v.querySelector(nxt).focus();
+    };
+  });
+  v.querySelectorAll("[data-kddel]").forEach((b) => b.onclick = async () => {
+    await api(`/calendar/key-dates/${b.dataset.kddel}`, { method: "DELETE" }); viewCalendar();
+  });
+}
+
+function cellHTML(dt, out, evs, kds, td, sel) {
+  const ds = `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
+  const dow = dt.getDay();
+  const dayEvs = evs.filter((e) => coversDate(e, ds));
+  const dayKds = kds.filter((k) => k.date === ds || (k.recurring && (k.date || "").slice(5) === ds.slice(5)));
+  const evHtml = dayEvs.slice(0, 3).map((e) => {
+    const ci = calIndex(e.calendar_id);
+    return `<div class="ev" data-ev="${esc(e.id)}" data-cal="${ci}" title="${esc(e.summary)}">${(e.attachments && e.attachments.length) ? "📎" : ""}${esc(e.summary || "(제목없음)")}</div>`;
+  }).join("");
+  const kdHtml = dayKds.map((k) => `<div class="ev kd">🎉 ${esc(k.label)} <span class="tag">${esc(k.dday || "")}</span></div>`).join("");
+  const more = (dayEvs.length > 3) ? `<div class="tag">+${dayEvs.length - 3}</div>` : "";
+  const cls = ["cal-cell", out ? "out" : "", ds === td ? "today" : "", ds === sel ? "sel" : ""].filter(Boolean).join(" ");
+  const col = dow === 0 ? "color:#c0392b" : dow === 6 ? "color:#2b6cb0" : "";
+  return `<div class="${cls}" data-date="${ds}"><div class="dnum" style="${col}">${dt.getDate()}</div>${kdHtml}${evHtml}${more}</div>`;
+}
+
+function openEventDialog(dateStr) {
+  const dlg = el(`<dialog><div class="body">
+    <h3>일정 추가</h3>
+    <div class="row"><input class="grow" id="evTitle" placeholder="제목" /></div>
+    <div class="row" style="margin-top:8px">
+      <select id="evCal" style="flex:0 0 150px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff">
+        ${(CAL.catalog || []).map((c, i) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}
+      </select>
+      <input type="datetime-local" id="evStart" step="300" value="${dateStr}T09:00" style="flex:1 1 200px" />
+      <input type="datetime-local" id="evEnd" step="300" value="${dateStr}T10:00" style="flex:1 1 200px" />
+    </div>
+    <div class="row" style="margin-top:8px"><input class="grow" id="evLoc" placeholder="장소(선택)" /></div>
+    <textarea id="evDesc" placeholder="메모(선택)" style="margin-top:8px"></textarea>
+    <div class="muted" style="margin-top:8px">파일 첨부(일정 저장 후 자동 업로드)</div>
+    <input type="file" id="evFiles" multiple style="margin-top:4px" />
+    <div class="row" style="margin-top:12px;justify-content:flex-end">
+      <button class="ghost" id="evCancel">취소</button>
+      <button class="primary" id="evSave">저장</button>
+    </div>
+  </div></dialog>`);
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  const start = dlg.querySelector("#evStart"), end = dlg.querySelector("#evEnd");
+  let endTouched = false;
+  end.oninput = () => { endTouched = true; };
+  start.oninput = () => { if (!endTouched) end.value = addHour(start.value); };
+  dlg.querySelector("#evCancel").onclick = () => dlg.remove();
+  dlg.querySelector("#evSave").onclick = async () => {
+    const summary = dlg.querySelector("#evTitle").value.trim();
+    if (!summary) return alert("제목을 입력하세요");
+    const r = await post("/calendar/events", {
+      summary, start_at: start.value, end_at: end.value || null,
+      calendar_id: dlg.querySelector("#evCal").value || undefined,
+      location: dlg.querySelector("#evLoc").value, description: dlg.querySelector("#evDesc").value,
+    });
+    const files = dlg.querySelector("#evFiles").files;
+    if (files && files.length) await upload(`/calendar/events/${r.id}/attachments`, files);
+    dlg.remove(); viewCalendar();
+    if (r && r.google_error) alert("구글 캘린더에는 저장되지 않았습니다:\n" + r.google_error + "\n(로컬에는 저장됨)");
+  };
+}
+
+async function openEventDetail(id) {
+  const e = await api(`/calendar/events/${id}`);
+  const atts = (e.attachments || []).map((a) => `<div class="att"><a href="${API}/calendar/attachments/${a.id}" target="_blank">📎 ${esc(a.file_name)}</a><button class="ghost" data-aDel="${a.id}">삭제</button></div>`).join("") || `<div class="muted">첨부 없음</div>`;
+  const dlg = el(`<dialog><div class="body">
+    <h3>일정 수정</h3>
+    <div class="row"><input class="grow" id="edTitle" placeholder="제목" value="${esc(e.summary || "")}" /></div>
+    <div class="row" style="margin-top:8px">
+      <input type="datetime-local" id="edStart" step="300" value="${toInput(e.start_at)}" style="flex:1 1 200px" />
+      <input type="datetime-local" id="edEnd" step="300" value="${toInput(e.end_at)}" style="flex:1 1 200px" />
+    </div>
+    <div class="row" style="margin-top:8px"><input class="grow" id="edLoc" placeholder="장소(선택)" value="${esc(e.location || "")}" /></div>
+    <textarea id="edDesc" placeholder="메모(선택)" style="margin-top:8px">${esc(e.description || "")}</textarea>
+    <div class="row" style="margin-top:10px;justify-content:flex-end">
+      <button class="ghost" id="edCancel">닫기</button>
+      <button class="primary" id="edSave">저장</button>
+    </div>
+    <h3 style="margin-top:16px">첨부 파일</h3>${atts}
+    <input type="file" id="detFiles" multiple style="margin-top:8px" />
+    <div class="row" style="margin-top:12px;justify-content:space-between">
+      <button class="ghost" id="evDel" style="color:var(--warn)">일정 삭제</button>
+      <button class="ghost" id="detUp">첨부 추가</button>
+    </div>
+  </div></dialog>`);
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  const st = dlg.querySelector("#edStart"), en = dlg.querySelector("#edEnd");
+  st.oninput = () => { if (en.value && en.value < st.value) en.value = addHour(st.value); };
+  dlg.querySelector("#edCancel").onclick = () => { dlg.remove(); viewCalendar(); };
+  dlg.querySelector("#edSave").onclick = async () => {
+    const r = await patch(`/calendar/events/${id}`, {
+      summary: dlg.querySelector("#edTitle").value.trim(),
+      start_at: st.value, end_at: en.value || null,
+      location: dlg.querySelector("#edLoc").value, description: dlg.querySelector("#edDesc").value,
+    });
+    dlg.remove(); viewCalendar();
+    if (r && r.google_error) alert("구글 수정 반영 실패:\n" + r.google_error + "\n(로컬에는 반영됨)");
+  };
+  dlg.querySelector("#detUp").onclick = async () => {
+    const files = dlg.querySelector("#detFiles").files;
+    if (files && files.length) { await upload(`/calendar/events/${id}/attachments`, files); dlg.remove(); openEventDetail(id); }
+  };
+  dlg.querySelectorAll("[data-aDel]").forEach((b) => b.onclick = async () => {
+    await api(`/calendar/attachments/${b.dataset.aDel}`, { method: "DELETE" }); dlg.remove(); openEventDetail(id);
+  });
+  dlg.querySelector("#evDel").onclick = async () => {
+    if (confirm("이 일정을 삭제할까요?")) { await api(`/calendar/events/${id}`, { method: "DELETE" }); dlg.remove(); viewCalendar(); }
+  };
+}
+
+// ── 월 그리드 · 녹음 공용 헬퍼 ─────────────────
+const dstr = (dt) => `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
+function buildCells(y, m, sel, inner) {
+  const first = new Date(y, m, 1).getDay();
+  const dim = new Date(y, m + 1, 0).getDate();
+  const cells = [];
+  const push = (dt, out) => {
+    const ds = dstr(dt);
+    const cls = ["cal-cell", out ? "out" : "", ds === today() ? "today" : "", ds === sel ? "sel" : ""].filter(Boolean).join(" ");
+    cells.push(`<div class="${cls}" data-date="${ds}"><div class="dnum">${dt.getDate()}</div>${inner(ds)}</div>`);
+  };
+  for (let i = 0; i < first; i++) push(new Date(y, m, i - first + 1), true);
+  for (let d = 1; d <= dim; d++) push(new Date(y, m, d), false);
+  const tail = (7 - ((first + dim) % 7)) % 7;
+  for (let k = 1; k <= tail; k++) push(new Date(y, m + 1, k), true);
+  return cells.join("");
+}
+function weekHeader() {
+  return ["일", "월", "화", "수", "목", "금", "토"].map((w, i) => `<div class="${i === 0 ? "sun" : i === 6 ? "sat" : ""}">${w}</div>`).join("");
+}
+function calBar(prefix, y, m) {
+  return `<div class="cal-bar">
+    <button class="sw" id="${prefix}Prev">‹</button>
+    <div class="m">${y}년 ${m + 1}월</div>
+    <button class="sw" id="${prefix}Next">›</button>
+    <button class="ghost" id="${prefix}Today">오늘</button></div>`;
+}
+function navMonth(prefix, st, render) {
+  document.getElementById(prefix + "Prev").onclick = () => { st.m--; if (st.m < 0) { st.m = 11; st.y--; } render(); };
+  document.getElementById(prefix + "Next").onclick = () => { st.m++; if (st.m > 11) { st.m = 0; st.y++; } render(); };
+  document.getElementById(prefix + "Today").onclick = () => { const n = new Date(); st.y = n.getFullYear(); st.m = n.getMonth(); st.sel = today(); render(); };
+}
+
+// ── 음성 녹음(MediaRecorder) ────────────────────
+function recordDialog() {
+  return new Promise((resolve) => {
+    const dlg = el(`<dialog><div class="body">
+      <h3>🎙 음성 녹음</h3>
+      <div class="muted" id="recState">대기 중</div>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" id="recStart">● 녹음 시작</button>
+        <button class="ghost" id="recStop" disabled>■ 정지</button>
+      </div>
+      <div class="row" style="margin-top:10px;justify-content:flex-end">
+        <button class="ghost" id="recCancel">취소</button>
+        <button class="primary" id="recUse" disabled>이 음성 사용</button>
+      </div></div></dialog>`);
+    document.body.appendChild(dlg); dlg.showModal();
+    let rec = null, chunks = [], blob = null, mime = "";
+    dlg.querySelector("#recStart").onclick = async () => {
+      const st2 = dlg.querySelector("#recState");
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        st2.innerHTML = "⚠️ 이 브라우저에서는 마이크 기능을 쓸 수 없습니다.<br>" + micHint();
+        st2.style.color = "var(--warn)";
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mime = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+        rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+        chunks = [];
+        rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+        rec.onstop = () => {
+          blob = new Blob(chunks, { type: mime || "audio/webm" });
+          st2.textContent = "녹음 완료 (" + Math.round(blob.size / 1024) + "KB)";
+          st2.style.color = "var(--ok)";
+          dlg.querySelector("#recUse").disabled = false;
+          stream.getTracks().forEach((t) => t.stop());
+        };
+        rec.start();
+        st2.textContent = "● 녹음 중… (정지를 누르세요)";
+        st2.style.color = "var(--warn)";
+        dlg.querySelector("#recStart").disabled = true;
+        dlg.querySelector("#recStop").disabled = false;
+      } catch (e) {
+        st2.innerHTML = micError(e);
+        st2.style.color = "var(--warn)";
+      }
+    };
+    dlg.querySelector("#recStop").onclick = () => { if (rec && rec.state !== "inactive") rec.stop(); dlg.querySelector("#recStop").disabled = true; };
+    dlg.querySelector("#recCancel").onclick = () => { if (rec && rec.state !== "inactive") rec.stop(); dlg.remove(); resolve(null); };
+    dlg.querySelector("#recUse").onclick = () => { dlg.remove(); resolve(blob); };
+  });
+}
+// 마이크 오류 시 상황에 맞는 안내
+function micHint() {
+  if (!window.isSecureContext) {
+    return "마이크는 <b>https</b> 또는 <b>127.0.0.1/localhost</b> 에서만 열립니다.<br>서버를 <b>python serve.py https</b> 로 실행하고 <b>https://<IP>:8788</b> 로 접속하세요.";
+  }
+  return "주소창의 자물쇠/사이트 설정에서 <b>마이크 허용</b>을 확인하세요.";
+}
+function micError(e) {
+  const n = (e && e.name) || "";
+  if (n === "NotAllowedError" || n === "SecurityError")
+    return "⚠️ 마이크 권한이 거부되었습니다.<br>주소창의 자물쇠 아이콘 → <b>마이크 허용</b>으로 바꾼 뒤 다시 시도하세요.";
+  if (n === "NotFoundError" || n === "DevicesNotFoundError")
+    return "⚠️ 마이크 장치를 찾을 수 없습니다. 마이크 연결을 확인하세요.";
+  if (!window.isSecureContext)
+    return "⚠️ 마이크를 열 수 없습니다(안전하지 않은 연결).<br>" + micHint();
+  return "⚠️ 마이크를 열 수 없습니다: " + esc(n || (e && e.message) || "알 수 없음");
+}
+
+async function uploadVoice(url, blob, fname) {
+  const fd = new FormData();
+  fd.append("file", blob, fname || "voice.webm");
+  return api(url, { method: "POST", body: fd });
+}
+
+// 사진 클릭 시 큰 화면(라이트박스). dialog 안에 넣어야 dialog 위에 보인다.
+function lightbox(src, parent) {
+  const box = el(`<div class="lightbox"><img src="${src}" /></div>`);
+  box.onclick = (ev) => { ev.stopPropagation(); box.remove(); };
+  (parent || document.body).appendChild(box);
+}
+
+// 아이 일기 미디어를 사진 그룹(원본+크롭+썸네일)으로 묶고, 표시용/대표 여부 계산
+function kidPhotoGroups(media, coverId) {
+  const g = {};
+  for (const m of (media || [])) {
+    if (m.role === "voice") continue;
+    const k = m.group_id || ("solo" + m.id);
+    (g[k] = g[k] || []).push(m);
+  }
+  return Object.entries(g).map(([gid, list]) => {
+    const pick = (r) => list.find((x) => x.role === r);
+    const disp = pick("cropped") || pick("original") || pick("thumb") || list[0];
+    const anyId = list.map((x) => x.id);
+    return { gid, list, disp, isCover: anyId.includes(coverId) };
+  });
+}
+
+// ── 모듈 3: 아이 일기 ───────────────────────────
+let KIDCAL = { y: new Date().getFullYear(), m: new Date().getMonth() };
+async function viewKid() {
+  const v = view();
+  const y = KIDCAL.y, m = KIDCAL.m, sel = KIDCAL.sel || today();
+  const from = `${y}-${pad2(m + 1)}-01`, to = `${y}-${pad2(m + 1)}-${pad2(new Date(y, m + 1, 0).getDate())}`;
+  const d = await api(`/diary-kid/entries?from=${from}&to=${to}`);
+  const entries = d.entries;
+  const byDate = {};
+  for (const e of entries) (byDate[e.diary_date] = byDate[e.diary_date] || []).push(e);
+  const cells = buildCells(y, m, sel, (ds) => {
+    const list = byDate[ds] || [];
+    const kids = list.slice(0, 2).map((e) => `<div class="ev" data-open="${e.id}" title="${esc(e.title || "")}">🖍 ${esc(e.title || "일기")}${(e.media || []).some((x) => x.role === "voice") ? " 🎙" : ""}</div>`).join("");
+    return kids + (list.length > 2 ? `<div class="tag">+${list.length - 2}</div>` : "");
+  });
+  const dayList = byDate[sel] || [];
+  const sp = sel.split("-");
+  const rows = dayList.map((e) => {
+    const gs = kidPhotoGroups(e.media, e.cover_media_id);
+    const cover = gs.find((g) => g.isCover) || gs[0];
+    const imgHtml = cover
+      ? `<div class="kid-img"><img class="thumb" data-src="${API}/diary-kid/media/${cover.disp.id}" src="${API}/diary-kid/media/${cover.disp.id}"></div>`
+      : `<span class="muted">사진 없음</span>`;
+    return `<li data-open="${e.id}" style="cursor:pointer"><div class="kid-cover"><b>${esc(e.title || "그림일기")}</b></div>
+      <div class="kid-imgs">${imgHtml}</div>
+      <span class="tag">${(e.media || []).some((x) => x.role === "voice") ? "🎙 음성" : ""}</span></li>`;
+  }).join("") || `<li class="muted">이 날의 일기 없음</li>`;
+  v.innerHTML = `
+    ${calBar("kid", y, m)}
+    <div class="cal-side">
+      <div><div class="cal-week">${weekHeader()}</div><div class="cal-grid">${cells}</div></div>
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <h3 style="margin:0">${parseInt(sp[1])}월 ${parseInt(sp[2])}일</h3>
+          <button class="primary" id="kidAdd">+ 일기</button>
+        </div>
+        <ul style="margin-top:10px">${rows}</ul>
+      </div>
+    </div>`;
+  navMonth("kid", KIDCAL, viewKid);
+  v.querySelectorAll("[data-date]").forEach((c) => c.onclick = (e) => {
+    if (e.target.closest("[data-open]")) return;   // 제목(칩) 클릭은 열기
+    KIDCAL.sel = c.dataset.date; viewKid();
+  });
+  v.querySelector("#kidAdd").onclick = () => openKid(null, sel);   // 저장 시에만 생성
+  // 제목/칩 클릭 → 일기 내용 열기; 이미지 클릭 → 확대(라이트박스)
+  v.querySelectorAll("[data-open]").forEach((b) => b.onclick = (ev) => {
+    ev.stopPropagation();
+    const im = ev.target.closest(".kid-img");
+    if (im) { lightbox(im.querySelector("img").dataset.src); return; }
+    openKid(b.dataset.open);
+  });
+}
+async function openKid(id, draftDate) {
+  const isNew = !id;
+  let e = { diary_date: draftDate || today(), title: "", note: "", media: [] };
+  if (!isNew) e = await api(`/diary-kid/entries/${id}`);
+  let dateStr = e.diary_date || draftDate || today();   // 기존 일기는 원래 날짜 유지(수정 가능하도록 let)
+  const voices = (e.media || []).filter((m) => m.role === "voice");
+  const groups = kidPhotoGroups(e.media, e.cover_media_id);
+  const pendingDel = new Set();   // 저장 시 삭제할 사진(그룹)
+  let coverSel = (groups.find((g) => g.isCover) || {}).disp ? groups.find((g) => g.isCover).disp.id : null;
+  const groupHtml = groups.map((g) => `<div class="kid-photo">
+      <img class="thumb" data-src="${API}/diary-kid/media/${g.disp.id}" src="${API}/diary-kid/media/${g.disp.id}">
+      <div class="kid-photo-bar">
+        <label class="tag"><input type="radio" name="kidCover" data-cover="${g.disp.id}" ${g.isCover ? "checked" : ""} style="width:auto"> 대표</label>
+        <button class="ghost" data-kdel="${g.disp.id}" title="삭제(저장 시 반영)">✕</button>
+      </div></div>`).join("");
+  const dp = dateStr.split("-");
+  const dlg = el(`<dialog><div class="body">
+    <div class="row"><input class="grow" id="kidTitle" placeholder="제목" value="${esc(e.title || "")}" />
+      <input type="date" id="kidDate" style="width:160px" value="${dateStr}" /></div>
+    <div class="imggrid" style="margin-top:10px">${groupHtml}</div>
+    <div class="row" style="margin-top:8px">
+      <input type="file" accept="image/*" multiple id="kidImgs" style="flex:1" />
+      <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="kidCrop" style="width:auto"> 원근 보정</label>
+    </div>
+    <textarea id="kidNote" placeholder="메모" style="margin-top:8px">${esc(e.note || "")}</textarea>
+    <div class="row" style="margin-top:10px">
+      <button class="ghost" id="kidRec">🎙 음성 녹음</button>
+      ${isNew ? "" : `<button class="ghost" id="kidDel" style="color:var(--warn)">삭제</button>`}
+      <button class="primary" id="kidSave">${isNew ? "저장" : "저장"}</button>
+      <button class="ghost" id="kidClose">닫기</button>
+    </div>
+    ${voices.length ? `<div style="margin-top:8px">${voices.map((x) => `<audio controls src="${API}/diary-kid/media/${x.id}"></audio>`).join("")}</div>` : ""}
+  </div></dialog>`);
+  document.body.appendChild(dlg); dlg.showModal();
+
+  // 저장 시에만 실제 생성한다(빈 일기 생성 방지). 생성 후에는 이 id 로 계속 사용.
+  const readDate = () => {
+    const v = (dlg.querySelector("#kidDate").value || "").trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+  };
+  const save = async () => {
+    const nd = readDate();
+    if (nd) dateStr = nd;
+    const payload = { diary_date: dateStr, title: dlg.querySelector("#kidTitle").value, note: dlg.querySelector("#kidNote").value };
+    let r;
+    if (id) { r = await patch(`/diary-kid/entries/${id}`, payload); }
+    else { r = await post("/diary-kid/entries", payload); id = r.id; }
+    // 표시된 삭제(pendingDel)를 이제 반영
+    const hadCoverDel = coverSel && pendingDel.has(coverSel);
+    const survivors = groups.filter((g) => !pendingDel.has(g.disp.id));
+    for (const mid of pendingDel) {
+      try { await api(`/diary-kid/media/${mid}`, { method: "DELETE" }); } catch (e) {}
+    }
+    pendingDel.clear();
+    // 대표그림을 삭제했으면 남은 첫 사진으로 재지정
+    if (hadCoverDel) { try { await post(`/diary-kid/entries/${id}/cover`, { media_id: survivors[0] ? survivors[0].disp.id : null }); } catch (e) {} }
+    return id;
+  };
+  // 날짜는 <input type="date"> 캘린더 피커를 사용(모바일 입력 편의)
+  dlg.querySelector("#kidSave").onclick = async () => { await save(); dlg.remove(); viewKid(); };
+  dlg.querySelector("#kidClose").onclick = () => { dlg.remove(); viewKid(); };   // 닫기=저장 안 함(신규는 아예 생성 안 됨)
+  if (!isNew) dlg.querySelector("#kidDel").onclick = async () => {
+    if (confirm("삭제할까요?")) { await api(`/diary-kid/entries/${id}`, { method: "DELETE" }); dlg.remove(); viewKid(); }
+  };
+  dlg.querySelector("#kidImgs").onchange = async (ev) => {
+    if (!ev.target.files.length) return;
+    await save();   // 첨부 전에 일기 생성/저장
+    const fd = new FormData();
+    for (const f of ev.target.files) fd.append("files", f);
+    const cropOn = dlg.querySelector("#kidCrop").checked ? "true" : "false";
+    await api(`/diary-kid/entries/${id}/images?crop=${cropOn}`, { method: "POST", body: fd });
+    dlg.remove(); viewKid(); openKid(id);
+  };
+  // 사진 삭제: 즉시 삭제하지 않고 '삭제 예정' 토글 → 저장 시 반영. 대표그림 선택도 로컬 기록.
+  dlg.querySelectorAll("[data-kdel]").forEach((b) => b.onclick = () => {
+    const gid = b.dataset.kdel;
+    const box = b.closest(".kid-photo");
+    if (pendingDel.has(gid)) { pendingDel.delete(gid); box.style.opacity = ""; b.textContent = "✕"; }
+    else { pendingDel.add(gid); box.style.opacity = ".35"; b.textContent = "↩︎"; }
+  });
+  dlg.querySelectorAll("[data-cover]").forEach((r) => r.onchange = () => { coverSel = r.dataset.cover; });
+  dlg.querySelectorAll("img.thumb").forEach((im) => im.onclick = () => lightbox(im.dataset.src, dlg));
+  dlg.querySelector("#kidRec").onclick = async () => {
+    const blob = await recordDialog();
+    if (!blob) return;
+    await save();
+    dlg.querySelector("#kidRec").disabled = true;
+    try { await uploadVoice(`/diary-kid/entries/${id}/voice`, blob, "voice.webm"); }
+    finally { dlg.querySelector("#kidRec").disabled = false; }
+    dlg.remove(); viewKid(); openKid(id);
+  };
+}
+
+// ── 모듈 4: 부모 일기 ───────────────────────────
+let PACAL = { y: new Date().getFullYear(), m: new Date().getMonth() };
+async function viewParents() {
+  const v = view();
+  const y = PACAL.y, m = PACAL.m, sel = PACAL.sel || today();
+  const from = `${y}-${pad2(m + 1)}-01`, to = `${y}-${pad2(m + 1)}-${pad2(new Date(y, m + 1, 0).getDate())}`;
+  const d = await api(`/diary-parents/entries?from=${from}&to=${to}`);
+  await loadCfg();
+  const byDate = {};
+  for (const e of d.entries) (byDate[e.diary_date] = byDate[e.diary_date] || []).push(e);
+  const cells = buildCells(y, m, sel, (ds) => {
+    const list = byDate[ds] || [];
+    return list.slice(0, 2).map((e) => `<div class="ev" data-open="${e.id}" title="${esc(e.title || "")}">${esc(e.mood || "")} ${esc(e.author)}·${esc(e.title || "일기")}</div>`).join("") + (list.length > 2 ? `<div class="tag">+${list.length - 2}</div>` : "");
+  });
+  const dayList = byDate[sel] || [];
+  const sp = sel.split("-");
+  const rows = dayList.map((e) => {
+    const cover = (e.media || []).find((m) => m.id === e.cover_media_id && m.kind === "photo") || (e.media || []).find((m) => m.kind === "photo");
+    return `<li data-open="${e.id}" style="cursor:pointer">
+      <span class="pill">${esc(e.author)}</span> ${esc(e.mood || "")} <b>${esc(e.title || "")}</b>
+      ${cover ? `<div class="kid-cover"><img class="thumb" data-src="${API}/diary-parents/media/${cover.id}" src="${API}/diary-parents/media/${cover.id}" style="max-height:160px"></div>` : ""}
+      <div class="muted pa-text" style="line-height:${lhOf(_cfg.pa_line_height)}">${nl2br(e.body || "")}</div></li>`;
+  }).join("") || `<li class="muted">이 날의 일기 없음</li>`;
+  v.innerHTML = `
+    ${calBar("pa", y, m)}
+    <div class="cal-side">
+      <div><div class="cal-week">${weekHeader()}</div><div class="cal-grid">${cells}</div></div>
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <h3 style="margin:0">${parseInt(sp[1])}월 ${parseInt(sp[2])}일</h3>
+          <button class="primary" id="paAdd">+ 일기</button>
+        </div>
+        <ul style="margin-top:10px">${rows}</ul>
+      </div>
+    </div>`;
+  navMonth("pa", PACAL, viewParents);
+  v.querySelectorAll("[data-date]").forEach((c) => c.onclick = (e) => {
+    if (e.target.closest("[data-open]")) return;   // 칩 클릭은 열기
+    PACAL.sel = c.dataset.date; viewParents();
+  });
+  v.querySelector("#paAdd").onclick = () => openParentDialog(sel);
+  v.querySelectorAll("[data-open]").forEach((b) => b.onclick = (ev) => {
+    ev.stopPropagation();
+    const im = ev.target.closest(".thumb");
+    if (im) { lightbox(im.dataset.src); return; }
+    openParentDialog(sel, b.dataset.open);
+  });
+}
+
+async function openParentDialog(dateStr, editId) {
+  let e = { author: "엄마", mood: "", title: "", body: "" };
+  let edit = null;
+  if (editId) { edit = await api(`/diary-parents/entries/${editId}`); e = edit; }
+  dateStr = e.diary_date || dateStr;   // 기존 일기는 원래 날짜 유지
+  const dp = (dateStr || today()).split("-");
+  const photos = (edit?.media || []).filter((m) => m.kind === "photo");
+  const voices = (edit?.media || []).filter((m) => m.kind === "voice");
+  const coverId = e.cover_media_id;
+  let coverSel = coverId || (photos[0] ? photos[0].id : null);   // 대표그림 선택값
+  const dlg = el(`<dialog><div class="body">
+    <div class="row">
+      <select id="paAuthor" style="width:90px"><option${e.author === "엄마" ? " selected" : ""}>엄마</option><option${e.author === "아빠" ? " selected" : ""}>아빠</option></select>
+      <select id="paMood" style="width:80px"><option value="">기분</option>${["😊", "😐", "😢", "😡", "🥰"].map((mm) => `<option${e.mood === mm ? " selected" : ""}>${mm}</option>`).join("")}</select>
+      <input class="grow" id="paTitle" placeholder="제목" value="${esc(e.title || "")}" />
+    </div>
+    <div class="row" style="margin-top:6px">
+      <input type="date" id="paDate" style="width:160px" value="${dateStr}" />
+    </div>
+    <textarea id="paBody" placeholder="오늘의 기록" style="margin-top:8px">${esc(e.body || "")}</textarea>
+    ${photos.length ? `<div class="imggrid" style="margin-top:8px">${photos.map((mm) => `<div class="kid-photo"><img class="thumb" data-src="${API}/diary-parents/media/${mm.id}" src="${API}/diary-parents/media/${mm.id}"><div class="kid-photo-bar"><label class="tag"><input type="radio" name="paCover" data-pcover="${mm.id}" ${mm.id === coverId ? "checked" : ""} style="width:auto"> 대표</label><button class="ghost" data-pdel="${mm.id}" title="삭제(저장 시 반영)">✕</button></div></div>`).join("")}</div>` : ""}
+    ${voices.length ? voices.map((x) => `<audio controls src="${API}/diary-parents/media/${x.id}"></audio>`).join("") : ""}
+    <div class="muted" style="margin-top:8px">사진·음성 첨부</div>
+    <input type="file" accept="image/*" multiple id="paFiles" style="margin-top:4px" />
+    <div class="row" style="margin-top:10px">
+      <button class="ghost" id="paRec">🎙 음성</button>
+      ${editId ? `<button class="ghost" id="paDel" style="color:var(--warn)">삭제</button>` : ""}
+      <button class="ghost" id="paCancel">닫기</button>
+      <button class="primary" id="paSave">저장</button>
+    </div></div></dialog>`);
+  document.body.appendChild(dlg); dlg.showModal();
+  const readDate = () => {
+    const v = (dlg.querySelector("#paDate").value || "").trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+  };
+  const body = () => { const nd=readDate(); if(nd) dateStr=nd;
+    return { author: dlg.querySelector("#paAuthor").value, diary_date: dateStr, title: dlg.querySelector("#paTitle").value, body: dlg.querySelector("#paBody").value, mood: dlg.querySelector("#paMood").value }; };
+  const ensureId = async () => { if (editId) return editId; const r = await post("/diary-parents/entries", body()); editId = r.id; return r.id; };
+  // 날짜는 <input type="date"> 캘린더 피커 사용
+  dlg.querySelector("#paCancel").onclick = () => { dlg.remove(); viewParents(); };
+  const pendingDel = new Set();   // 저장 시 삭제할 사진(아이 일기와 동일 방식)
+  const flushPhotos = async (id) => {
+    const hadCoverDel = coverSel && pendingDel.has(coverSel);
+    for (const mid of pendingDel) { try { await api(`/diary-parents/media/${mid}`, { method: "DELETE" }); } catch (e) {} }
+    pendingDel.clear();
+    const files = dlg.querySelector("#paFiles").files;
+    if (files && files.length) await upload(`/diary-parents/entries/${id}/photos`, files);
+    // 대표그림: 이번에 고른 값 반영(삭제됐으면 서버가 첫 사진으로 자동)
+    try { await post(`/diary-parents/entries/${id}/cover`, { media_id: hadCoverDel ? null : coverSel }); } catch (e) {}
+  };
+  dlg.querySelector("#paSave").onclick = async () => {
+    const id = await ensureId();
+    if (editId) await patch(`/diary-parents/entries/${editId}`, body());
+    await flushPhotos(id);
+    dlg.remove(); viewParents();
+  };
+  // 사진 추가: 파일 선택 즉시 저장/업로드(아이 일기와 동일)
+  dlg.querySelector("#paFiles").onchange = async (ev) => {
+    if (!ev.target.files.length) return;
+    const id = await ensureId();
+    if (editId) await patch(`/diary-parents/entries/${editId}`, body());
+    await flushPhotos(id);
+    dlg.remove(); viewParents(); openParentDialog(dateStr, id);
+  };
+  dlg.querySelector("#paRec").onclick = async () => {
+    const id = await ensureId();
+    const blob = await recordDialog();
+    if (blob) await uploadVoice(`/diary-parents/entries/${id}/voice`, blob, "voice.webm");
+    dlg.remove(); viewParents(); openParentDialog(dateStr, id);
+  };
+  const delBtn = dlg.querySelector("#paDel");
+  if (delBtn) delBtn.onclick = async () => { if (confirm("삭제할까요?")) { await api(`/diary-parents/entries/${editId}`, { method: "DELETE" }); dlg.remove(); viewParents(); } };
+  // 사진 삭제: 즉시 삭제하지 않고 '삭제 예정' 토글 → 저장 시 반영
+  dlg.querySelectorAll("[data-pdel]").forEach((b) => b.onclick = () => {
+    const mid = b.dataset.pdel;
+    const box = b.closest(".kid-photo");
+    if (pendingDel.has(mid)) { pendingDel.delete(mid); box.style.opacity = ""; b.textContent = "✕"; }
+    else { pendingDel.add(mid); box.style.opacity = ".35"; b.textContent = "↩︎"; }
+  });
+  dlg.querySelectorAll("[data-pcover]").forEach((r) => r.onchange = () => { coverSel = r.dataset.pcover; });
+  dlg.querySelectorAll("img.thumb").forEach((im) => im.onclick = () => lightbox(im.dataset.src, dlg));
+}
+
+// ── 모듈 5: 진도 ────────────────────────────────
+async function viewProgress() {
+  const s = await api("/progress/status");
+  const d = await api("/progress/logs");
+  const rows = d.logs.map((l) => `<li>${esc(l.log_date)} ${esc(l.note || "")} ${l.minutes ? l.minutes + "분" : ""}</li>`).join("") || `<li class="muted">기록 없음</li>`;
+  view().innerHTML = `
+    <div class="card" style="margin-bottom:16px">
+      <h3>수업 진도 (구현 미정)</h3>
+      <div class="muted">${esc(s.note)}</div>
+      <div class="row" style="margin-top:10px">
+        <input type="date" id="pgDate" value="${today()}" />
+        <input class="grow" id="pgNote" placeholder="오늘 한 공부(간단 기록)" />
+        <input style="width:80px" id="pgMin" placeholder="분" />
+        <button class="primary" id="pgAdd">기록</button>
+      </div>
+    </div>
+    <div class="card"><h3>학습 로그</h3><ul>${rows}</ul></div>`;
+  $("#pgAdd").onclick = async () => {
+    await post("/progress/logs", { log_date: $("#pgDate").value, note: $("#pgNote").value, minutes: $("#pgMin").value || null });
+    viewProgress();
+  };
+}
+
+// ── 모듈 6: 영어 ────────────────────────────────
+async function viewEnglish() {
+  const series = await api("/english/series");
+  const books = await api("/english/books");
+  const pages = await api("/english/pages");
+  const vocab = await api("/english/vocabulary");
+  const gam = await api("/english/gamification");
+  const v = view();
+  v.innerHTML = `
+    <div class="grid">
+      <div class="card"><h3>시리즈</h3>
+        <div class="row"><input class="grow" id="enSeries" placeholder="시리즈명"><button class="primary" id="enSeriesAdd">추가</button></div>
+        <ul>${series.series.map((s) => `<li>${esc(s.name)}</li>`).join("")}</ul></div>
+      <div class="card"><h3>책</h3>
+        <div class="row"><select class="grow" id="enBookSeries">${series.series.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select>
+        <input class="grow" id="enBook" placeholder="책 이름"><button class="primary" id="enBookAdd">추가</button></div>
+        <ul>${books.books.map((b) => `<li>${esc(b.name)}</li>`).join("")}</ul></div>
+      <div class="card"><h3>페이지/텍스트</h3>
+        <div class="row"><select class="grow" id="enPageBook">${books.books.map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join("")}</select>
+        <button class="primary" id="enPageAdd">페이지+1</button></div>
+        <div class="muted">총 ${pages.pages.length}페이지 (OCR/TTS/STT 연동은 이후 단계)</div></div>
+      <div class="card"><h3>게이미피케이션</h3>
+        <div>${gam.all.map((g) => `<div class="row"><span>프로필 ${g.profile_id}</span> <span class="pill">Lv.${g.level}</span> <span class="tag">${g.points}pt · streak ${g.streak_current}</span></div>`).join("") || "<span class='muted'>기록 없음</span>"}</div></div>
+      <div class="card"><h3>나만의 단어장</h3>
+        <div class="row"><input class="grow" id="enWord" placeholder="단어"><input class="grow" id="enMean" placeholder="뜻"><button class="primary" id="enWordAdd">추가</button></div>
+        <ul>${vocab.vocabulary.map((w) => `<li><b>${esc(w.word)}</b> — ${esc(w.meaning || "")}</li>`).join("")}</ul></div>
+    </div>`;
+  $("#enSeriesAdd").onclick = async () => { await post("/english/series", { name: $("#enSeries").value }); viewEnglish(); };
+  $("#enBookAdd").onclick = async () => { await post("/english/books", { series_id: $("#enBookSeries").value, name: $("#enBook").value }); viewEnglish(); };
+  $("#enPageAdd").onclick = async () => { await post("/english/pages", { book_id: $("#enPageBook").value, page_no: pages.pages.length + 1, ocr_text: "(예시 텍스트)" }); viewEnglish(); };
+  $("#enWordAdd").onclick = async () => { await post("/english/vocabulary", { word: $("#enWord").value, meaning: $("#enMean").value }); viewEnglish(); };
+}
+
+// ── 모듈 7: 게시판 ──────────────────────────────
+// 게시판 글 종류 라벨(post=일반 게시물 / memo=짧은 한 줄 메모 / notice=고정 공지)
+const BOARD_KIND = { post: "📝 글", memo: "🗒 메모", notice: "📢 공지", poll: "🗳 투표", checklist: "✅ 체크" };
+const boardKind = (k) => BOARD_KIND[k] || k;
+const fmtTime = (iso) => (iso || "").replace("T", " ").slice(0, 16);
+// 설정값(줄간격) 전역 캐시
+let _cfg = { pa_line_height: 1.6, bd_line_height: 1.6 };
+async function loadCfg() { try { const s = await api("/settings"); _cfg = { ..._cfg, ...s }; } catch (e) {} }
+const lhOf = (v) => (v || 1.6).toString().replace(/[^0-9.]/g, "") || "1.6";
+
+async function viewBoard() {
+  const d = await api("/board/posts");
+  const st = await api("/settings").catch(() => ({}));
+  _cfg = { ..._cfg, ...st };
+  const authors = (st.board_authors && st.board_authors.length) ? st.board_authors : ["엄마", "아빠", "시연"];
+  const v = view();
+  v.innerHTML = `
+    <div class="card" style="margin-bottom:16px">
+      <h3>새 글</h3>
+      <div class="row">
+        <select style="width:110px" id="bdAuthor">${authors.map((a) => `<option>${esc(a)}</option>`).join("")}</select>
+        <select style="width:150px" id="bdKind">
+          <option value="post">📝 글 (사진·본문 게시물)</option>
+          <option value="memo">🗒 메모 (짧은 한 줄)</option>
+          <option value="notice">📢 공지 (고정·강조)</option>
+        </select>
+        <label class="tag"><input type="checkbox" id="bdPin" style="width:auto"> 고정</label>
+      </div>
+      <textarea id="bdBody" placeholder="내용" style="margin-top:8px"></textarea>
+      <div class="row" style="margin-top:8px"><button class="primary" id="bdAdd">올리기</button>
+      <input type="file" id="bdImg" accept="image/*" multiple></div>
+    </div>
+    <div id="bdList" class="grid"></div>`;
+  $("#bdAdd").onclick = async () => {
+    const r = await post("/board/posts", { author: $("#bdAuthor").value, kind: $("#bdKind").value, body: $("#bdBody").value, pinned: $("#bdPin").checked });
+    if ($("#bdImg").files.length) await upload(`/board/posts/${r.id}/media`, $("#bdImg").files);
+    viewBoard();
+  };
+  const list = $("#bdList");
+  for (const p of d.posts) {
+    const card = el(`<div class="card" style="${p.pinned ? "border-color:var(--accent)" : ""}">
+      <div class="row"><span class="pill">${esc(boardKind(p.kind))}</span><b>${esc(p.author)}</b> ${p.pinned ? "📌" : ""}
+        <span class="tag" style="margin-left:auto">${esc(fmtTime(p.posted_at))}</span></div>
+      <div class="bd-view">
+        <div class="bd-text" style="line-height:${lhOf(_cfg.bd_line_height)}">${nl2br(p.body)}</div>
+        ${(p.media || []).map((m) => `<img class="thumb" data-src="${API}/board/media/${m.id}" src="${API}/board/media/${m.id}">`).join("")}
+      </div>
+      <div class="bd-edit" hidden style="margin-top:6px">
+        <div class="row">
+          <select style="width:150px" data-ekind>
+            <option value="post">📝 글</option><option value="memo">🗒 메모</option><option value="notice">📢 공지</option>
+          </select>
+          <label class="tag"><input type="checkbox" data-epin style="width:auto" ${p.pinned ? "checked" : ""}> 고정</label>
+        </div>
+        <textarea data-ebody style="margin-top:6px">${esc(p.body)}</textarea>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <button class="ghost" data-edit>수정</button>
+        <button class="ghost" data-save hidden>💾 저장</button>
+        <button class="ghost" data-cancel hidden>취소</button>
+        <button class="ghost" data-pin>${p.pinned ? "고정해제" : "고정"}</button>
+        <button class="ghost" data-del>삭제</button>
+      </div></div>`);
+    const viewEl = card.querySelector(".bd-view"), editEl = card.querySelector(".bd-edit");
+    card.querySelector("[data-ekind]").value = p.kind;   // 현재 종류로 시작
+    const bEdit = card.querySelector("[data-edit]"), bSave = card.querySelector("[data-save]"), bCancel = card.querySelector("[data-cancel]");
+    bEdit.onclick = () => { viewEl.hidden = true; editEl.hidden = false; bEdit.hidden = true; bSave.hidden = false; bCancel.hidden = false; };
+    bCancel.onclick = () => { viewEl.hidden = false; editEl.hidden = true; bEdit.hidden = false; bSave.hidden = true; bCancel.hidden = true; };
+    bSave.onclick = async () => {
+      await patch(`/board/posts/${p.id}`, {
+        body: card.querySelector("[data-ebody]").value,
+        kind: card.querySelector("[data-ekind]").value,
+        pinned: card.querySelector("[data-epin]").checked,
+      });
+      viewBoard();
+    };
+    card.querySelectorAll(".bd-view img").forEach((im) => im.onclick = () => lightbox(im.dataset.src));
+    card.querySelector("[data-pin]").onclick = async () => { await post(`/board/posts/${p.id}/pin`, { pinned: !p.pinned }); viewBoard(); };
+    card.querySelector("[data-del]").onclick = async () => { if (confirm("삭제할까요?")) { await api(`/board/posts/${p.id}`, { method: "DELETE" }); viewBoard(); } };
+    list.appendChild(card);
+  }
+  // SSE 실시간 갱신
+  if (window._sse) window._sse.close();
+  try {
+    const es = new EventSource(`${API}/board/events`);
+    es.onmessage = () => viewBoard();
+    window._sse = es;
+  } catch (e) {}
+}
+
+// ── 모듈 8: 노트 ────────────────────────────────
+async function viewNotes() {
+  const d = await api("/notes/docs");
+  const v = view();
+  v.innerHTML = `
+    <div class="card" style="margin-bottom:16px">
+      <div class="row"><input class="grow" id="ntTitle" placeholder="새 노트 제목"><button class="primary" id="ntAdd">노트 만들기</button></div>
+    </div>
+    <div id="ntList" class="grid"></div>`;
+  $("#ntAdd").onclick = async () => { const r = await post("/notes/docs", { title: $("#ntTitle").value }); openNote(r.id); };
+  const list = $("#ntList");
+  for (const n of d.docs) {
+    const card = el(`<div class="card"><b>${esc(n.title)}</b><div class="muted">${esc((n.body_md || "").slice(0, 80))}</div><button class="ghost" data-open="${n.id}">열기</button></div>`);
+    card.querySelector("[data-open]").onclick = () => openNote(n.id);
+    list.appendChild(card);
+  }
+}
+async function openNote(id) {
+  const n = await api(`/notes/docs/${id}`);
+  const dlg = el(`<dialog><div class="body"><h3>${esc(n.title)}</h3>
+    <textarea id="ntBody" style="min-height:240px">${esc(n.body_md || "")}</textarea>
+    <div class="row" style="margin-top:10px"><button class="primary" id="ntSave">저장</button><button class="ghost" id="ntDel">삭제</button><button class="ghost" id="ntClose">닫기</button></div></div></dialog>`);
+  document.body.appendChild(dlg); dlg.showModal();
+  $("#ntSave", dlg).onclick = async () => { await patch(`/notes/docs/${id}`, { title: n.title, body_md: $("#ntBody", dlg).value }); dlg.close(); viewNotes(); };
+  $("#ntDel", dlg).onclick = async () => { await api(`/notes/docs/${id}`, { method: "DELETE" }); dlg.close(); viewNotes(); };
+  $("#ntClose", dlg).onclick = () => { dlg.close(); viewNotes(); };
+}
+
+// ── 모듈 9: 검색 ────────────────────────────────
+async function viewSearch() {
+  const v = view();
+  v.innerHTML = `
+    <div class="search-hero">
+      <input id="sq" placeholder="검색 (한국어 초성 가능: ㅅㅍ)" autofocus />
+      <div class="row" style="justify-content:center;margin-top:10px">
+        <select style="width:160px" id="ssort"><option value="relevance">정확도순</option><option value="recent">최신순</option></select>
+      </div>
+    </div>
+    <div id="sr"></div>`;
+  const run = async () => {
+    const q = $("#sq").value;
+    if (!q) { $("#sr").innerHTML = ""; return; }
+    const d = await api(`/search?q=${encodeURIComponent(q)}&sort=${$("#ssort").value}`);
+    $("#sr").innerHTML = `<div class="muted" style="margin-bottom:10px">총 ${d.total}건</div>` +
+      (d.groups.map((g) => `<div class="card" style="margin-bottom:12px"><h3>${esc(g.module)}</h3><ul>${g.items.map((it) => `<li>${esc(it.title || "")} <span class="tag">${esc(it.snippet || "")}</span></li>`).join("")}</ul></div>`).join("") || "<div class='muted'>결과 없음</div>");
+  };
+  $("#sq").oninput = () => { clearTimeout(window._sd); window._sd = setTimeout(run, 250); };
+  $("#ssort").onchange = run;
+}
+
+// ── 모듈 10: 앨범 ───────────────────────────────
+async function viewAlbum() {
+  const d = await api("/album/exports");
+  const v = view();
+  v.innerHTML = `
+    <div class="card" style="margin-bottom:16px">
+      <h3>연간 앨범 내보내기 (PDF)</h3>
+      <div class="row">
+        <input type="date" id="alFrom" /><input type="date" id="alTo" />
+        <button class="primary" id="alGo">PDF 생성</button>
+      </div>
+      <div class="muted">아이 일기 · 부모 일기 · 가족 게시판을 지정 기간으로 묶어 PDF로 만듭니다.</div>
+    </div>
+    <div class="card"><h3>내보내기 이력</h3><ul>${d.exports.map((x) => `<li>${esc(x.date_from)} ~ ${esc(x.date_to)} <span class="tag">${x.bytes || 0}bytes</span> <a href="${API}/album/export/${x.id}/download">다운로드</a></li>`).join("") || "<li class='muted'>없음</li>"}</ul></div>`;
+  $("#alGo").onclick = async () => {
+    await post("/album/export", { date_from: $("#alFrom").value || "1900-01-01", date_to: $("#alTo").value || "2999-12-31" });
+    viewAlbum();
+  };
+}
+
+// ── 설정 ─────────────────────────────────
+let _setTab = "calendar";
+const SET_MODULES = [
+  ["calendar", "캘린더"], ["kid", "아이 일기"], ["parents", "부모 일기"],
+  ["progress", "진도"], ["english", "영어"], ["board", "게시판"], ["notes", "노트"],
+];
+async function _putSettings(obj) {
+  return api("/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
+}
+async function viewSettings() {
+  const v = view();
+  const st = await api("/settings");
+  v.innerHTML = `
+    <div class="card" style="margin-bottom:12px"><h3 style="margin:0">⚙️ 설정</h3></div>
+    <div class="row" style="margin-bottom:12px" id="setTabs"></div>
+    <div id="setBody"></div>`;
+  const tabs = $("#setTabs");
+  for (const [k, label] of SET_MODULES) {
+    const b = el(`<button class="${k === _setTab ? "active" : ""}">${label}</button>`);
+    b.onclick = () => { _setTab = k; viewSettings(); };
+    tabs.appendChild(b);
+  }
+  const body = $("#setBody");
+  if (_setTab === "calendar") {
+    const cur = st.sync_minutes || 10;
+    let opts = "";
+    for (let m = 5; m <= 120; m += 5) opts += `<option value="${m}" ${m === cur ? "selected" : ""}>${m}분</option>`;
+    body.innerHTML = `<div class="card"><h3>캘린더 · 구글 동기화</h3>
+      <div class="row"><span class="muted">구글 → 포털 동기화 주기</span>
+        <select id="setSync" style="width:120px">${opts}</select>
+        <button class="primary" id="setSyncSave">저장</button></div>
+      <div class="muted" style="margin-top:8px">5~120분, 5분 단위 (기본 10분). 다음 동기화 주기부터 적용됩니다.</div>
+      <div id="setMsg" class="muted" style="margin-top:8px"></div></div>`;
+    $("#setSyncSave").onclick = async () => {
+      await _putSettings({ sync_minutes: parseInt($("#setSync").value, 10) });
+      $("#setMsg").textContent = "저장했습니다.";
+    };
+  } else if (_setTab === "board") {
+    const authors = (st.board_authors && st.board_authors.length) ? st.board_authors : ["엄마", "아빠", "시연"];
+    body.innerHTML = `<div class="card"><h3>게시판 · 글쓴이 이름</h3>
+      <div class="muted">게시판에서 글쓴이를 고를 수 있는 이름 목록입니다.</div>
+      <div id="setAuthors" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:8px"><button class="ghost" id="setAddAuthor">+ 이름 추가</button>
+        <button class="primary" id="setAuthSave">저장</button></div>
+      <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
+      <h3>게시판 · 본문 줄간격</h3>
+      <div class="row"><input type="number" id="setBdLh" min="1" max="3" step="0.1" style="width:90px" value="${lhOf(st.bd_line_height)}" /><span class="muted">(1.0~3.0, 기본 1.6)</span>
+        <button class="primary" id="setBdLhSave">저장</button></div>
+      <div id="setMsg" class="muted" style="margin-top:8px"></div></div>`;
+    const box = $("#setAuthors");
+    const addRow = (val = "") => {
+      const r = el(`<div class="row" style="margin-top:6px"><input class="grow" value="${esc(val)}" placeholder="이름" /><button class="ghost" data-rm>✕</button></div>`);
+      r.querySelector("[data-rm]").onclick = () => r.remove();
+      box.appendChild(r);
+    };
+    authors.forEach((a) => addRow(a));
+    $("#setAddAuthor").onclick = () => addRow("");
+    $("#setAuthSave").onclick = async () => {
+      const list = [...box.querySelectorAll("input")].map((i) => i.value.trim()).filter(Boolean);
+      await _putSettings({ board_authors: list });
+      $("#setMsg").textContent = "저장했습니다.";
+    };
+    $("#setBdLhSave").onclick = async () => {
+      await _putSettings({ bd_line_height: parseFloat($("#setBdLh").value) });
+      $("#setMsg").textContent = "저장했습니다.";
+    };
+  } else if (_setTab === "parents") {
+    body.innerHTML = `<div class="card"><h3>부모 일기 · 본문 줄간격</h3>
+      <div class="row"><input type="number" id="setPaLh" min="1" max="3" step="0.1" style="width:90px" value="${lhOf(st.pa_line_height)}" /><span class="muted">(1.0~3.0, 기본 1.6)</span>
+        <button class="primary" id="setPaLhSave">저장</button></div>
+      <div id="setMsg" class="muted" style="margin-top:8px"></div></div>`;
+    $("#setPaLhSave").onclick = async () => {
+      await _putSettings({ pa_line_height: parseFloat($("#setPaLh").value) });
+      $("#setMsg").textContent = "저장했습니다.";
+    };
+  } else {
+    body.innerHTML = `<div class="card"><div class="muted">준비 중입니다. 추후 수정 예정.</div></div>`;
+  }
+}
+
+// ── 라우터 ──────────────────────────────────────
+const ROUTES = { home: viewHome, calendar: viewCalendar, kid: viewKid, parents: viewParents, progress: viewProgress, english: viewEnglish, board: viewBoard, notes: viewNotes, search: viewSearch, album: viewAlbum, settings: viewSettings };
+async function route() {
+  renderTabs();
+  const key = location.hash.slice(1) || "home";
+  const fn = ROUTES[key] || viewHome;
+  view().innerHTML = `<div class="muted">불러오는 중…</div>`;
+  try { await fn(); } catch (e) { view().innerHTML = `<div class="card" style="color:var(--warn)">오류: ${esc(e.message)}</div>`; }
+  if (key !== "board" && window._sse) { window._sse.close(); window._sse = null; }
+}
+window.addEventListener("hashchange", route);
+route();

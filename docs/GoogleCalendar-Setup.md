@@ -1,0 +1,125 @@
+# Google 캘린더 연동 체크리스트 (집에서 진행)
+
+> 대상: MyBabyPortal 포털 (구현: `app/gcal.py` + `app/modules/calendar.py`)
+> ⚠️ **최초 인증과 동기화는 구글 접속이 되는 네트워크(집/미니PC)에서** 해야 합니다. 회사·폐쇄망에서는 `accounts.google.com` 등이 막혀 실패합니다.
+> ⚠️ 토큰은 **7일 만료**를 피하려면 OAuth 동의 화면을 **"프로덕션(In production)"으로 게시**하세요.
+
+---
+
+## 0. 준비물 요약
+- [ ] Google 계정(캘린더를 쓰는 본인 계정) 1개
+- [ ] Google Cloud 프로젝트 + **Google Calendar API** 사용 설정
+- [ ] **OAuth 동의 화면** 구성 + **게시(프로덕션)** + 테스트 사용자(미게시 시)
+- [ ] **OAuth 클라이언트 ID/보안키** — 유형 **"데스크톱 앱"**
+- [ ] 캘린더 **4개**(가족·아이·엄마·아빠) 또는 사용 중인 캘린더의 **ID**
+- [ ] `data/secrets/google_calendar.json` (client_id/secret + calendar_ids)
+- [ ] (선택) `data/secrets/_cred_api.txt` (LLM/STT 키)
+
+---
+
+## 1. Google Cloud 설정
+1. [ ] https://console.cloud.google.com → **프로젝트 생성**
+2. [ ] **API 및 서비스 → 라이브러리 → "Google Calendar API" → 사용 설정**
+3. [ ] **OAuth 동의 화면**:
+   - [ ] 사용자 유형: **외부(External)** (개인 계정) 또는 **내부** (Workspace)
+   - [ ] 앱 이름/이메일 입력
+   - [ ] **범위(Scopes)** 추가: `https://www.googleapis.com/auth/calendar` (읽기만이면 `.../calendar.readonly`)
+   - [ ] (미게시 시) **테스트 사용자**에 본인 계정 추가
+   - [ ] **게시 상태 → "프로덕션"** 으로 변경 (토큰 7일 만료 방지)
+4. [ ] **사용자 인증 정보 → OAuth 클라이언트 ID 만들기 → 애플리케이션 유형: 데스크톱 앱**
+   - [ ] 발급된 **client_id**, **client_secret** 복사
+
+---
+
+## 2. 캘린더 ID 확인 (명시 지정)
+Google 캘린더 웹 → 왼쪽 목록 → 해당 캘린더 **⋮ → 설정 및 공유 → "캘린더 통합"** 에서 **캘린더 ID** 복사.
+| 용도 | 캘린더 예 | calendar_ids 키 |
+|---|---|---|
+| 일정(메인) | 가족 | `main` (기본 `primary` 가능) |
+| 아이 일기 | 아이 | `diary_kid` |
+| 엄마 일기 | 엄마 | `diary_mom` |
+| 아빠 일기 | 아빠 | `diary_dad` |
+
+---
+
+## 3. 설정 파일 채우기
+- [ ] `secrets/google_calendar.example.json` → **`data/secrets/google_calendar.json`** 으로 **복사**
+- [ ] 값을 채운다:
+```json
+{
+  "client_id": "발급받은 client_id.apps.googleusercontent.com",
+  "client_secret": "GOCSPX-발급받은_secret",
+  "calendar_ids": {
+    "main": "가족캘린더ID@group.calendar.google.com",
+    "diary_kid": "아이캘린더ID@group.calendar.google.com",
+    "diary_mom": "엄마캘린더ID@group.calendar.google.com",
+    "diary_dad": "아빠캘린더ID@group.calendar.google.com"
+  },
+  "scopes": ["https://www.googleapis.com/auth/calendar"],
+  "sync_minutes": 10
+}
+```
+> `main` 이 개인 기본 캘린더면 `"primary"` 로 두어도 됩니다.
+> `secrets/` 는 **git 제외**(절대 커밋 금지). `.example.*` 만 커밋됩니다.
+
+- [ ] (선택) `data/secrets/_cred_api.txt` — LLM/STT 키 (예시는 `_cred_api.example.txt`)
+
+---
+
+## 4. 서버 실행
+- [ ] `MyBabyPortal` 폴더에서 실행:
+  - `python -m uvicorn app.main:app --host 127.0.0.1 --port 8788` (또는 `run.bat`)
+- [ ] 브라우저에서 `http://127.0.0.1:8788` 접속 → 화면 정상 표시
+
+---
+
+## 5. 구글 연결 (최초 1회)
+- [ ] 브라우저 주소창에 **`http://127.0.0.1:8788/api/v1/calendar/oauth/start`** 접속
+- [ ] Google 로그인 → **권한 동의(허용)**
+- [ ] 자동으로 콜백 처리 → 토큰이 **`data/secrets/google_token.json`** 에 저장됨
+- [ ] 상태 확인: **`http://127.0.0.1:8788/api/v1/calendar/status`**
+  - [ ] `"configured": true` (설정 파일 읽힘)
+  - [ ] `"connected": true` (토큰 유효)
+
+> 🔎 `oauth/start` 가 400 → `client_id/client_secret 미설정` (3단계 확인)
+> 🔎 `calendars`/`sync` 가 "미인증" → 아직 5단계(동의) 전
+
+---
+
+## 6. 동기화 · 확인
+- [ ] 캘린더 목록 자동 조회: `GET /api/v1/calendar/calendars` (연결 확인용)
+- [ ] 동기화 실행: `POST /api/v1/calendar/sync?calendar=main`
+- [ ] 다시 `GET /api/v1/calendar/events` → 구글 일정이 로컬 DB로 들어왔는지 확인
+- [ ] 포털 **캘린더** 탭에서 일정이 달력에 표시되는지 확인
+
+---
+
+## 7. 자주 막히는 곳 (문제 해결)
+| 증상 | 원인 / 조치 |
+|---|---|
+| `oauth/start` 400 "client_id/client_secret" | `data/secrets/google_calendar.json` 미작성 또는 오타 |
+| `sync`/`calendars` "미인증" | 5단계 OAuth 미수행 → `/oauth/start` 먼저 |
+| 로그인이 안 됨 / 연결 끊김(회사망) | 회사·폐쇄망에서 구글 도메인 차단 → **집/허용망**에서 진행 |
+| 며칠 뒤 연결이 풀림 | 동의 화면 **테스트** 상태(토큰 7일 만료) → **프로덕션 게시** |
+| `redirect_uri_mismatch` | 클라이언트 유형이 **데스크톱 앱**인지 확인(웹 앱이면 루프백 불가) |
+| 일정이 안 보임 | 동기화 후 **캘린더 탭 새로고침**(캐시면 F5) |
+| 마이크(음성 일기) 안 됨 | 미리보기 창은 차단 → **`http://127.0.0.1:8788` 직접** 열고 허용 |
+
+---
+
+## 8. 관련 엔드포인트 (요약)
+| 기능 | 메서드/경로 |
+|---|---|
+| OAuth 시작(동의 화면으로) | `GET /api/v1/calendar/oauth/start` |
+| OAuth 콜백(자동) | `GET /api/v1/calendar/oauth/callback` |
+| 연결 상태 | `GET /api/v1/calendar/status` |
+| 캘린더 목록(자동 발견) | `GET /api/v1/calendar/calendars` |
+| 증분 동기화 | `POST /api/v1/calendar/sync?calendar=main` |
+| 일정 조회 | `GET /api/v1/calendar/events?from=&to=` |
+
+---
+
+## 9. 참고
+- 구현: `app/gcal.py`(OAuth/토큰/동기화), `app/modules/calendar.py`(엔드포인트)
+- 설계 문서: [Module2-Calendar.md](Module2-Calendar.md) §4(연동)·§5(동기화)
+- **미구현(추후)**: 토큰 암호화 저장, 자동 주기 동기화 스케줄러, 첨부 `attach:` 자동 기록, 프론트 "구글 연결/동기화" 버튼

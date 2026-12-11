@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MyBabyPortal</title>
+<style>
+  @font-face{font-family:"Paperlogy";src:url("/static/fonts/Paperlogy-3Light.ttf") format("truetype");font-weight:300;font-display:swap}
+  @font-face{font-family:"Paperlogy";src:url("/static/fonts/Paperlogy-4Regular.ttf") format("truetype");font-weight:400;font-display:swap}
+  @font-face{font-family:"Paperlogy";src:url("/static/fonts/Paperlogy-5Medium.ttf") format("truetype");font-weight:500;font-display:swap}
+  @font-face{font-family:"Paperlogy";src:url("/static/fonts/Paperlogy-6SemiBold.ttf") format("truetype");font-weight:600;font-display:swap}
+  @font-face{font-family:"Paperlogy";src:url("/static/fonts/Paperlogy-7Bold.ttf") format("truetype");font-weight:700;font-display:swap}
+  @font-face{font-family:"Paperlogy";src:url("/static/fonts/Paperlogy-8ExtraBold.ttf") format("truetype");font-weight:800;font-display:swap}
+  :root{--bg:#fdfbf7;--card:#ffffff;--ink:#5d4037;--sub:#8d6e63;--line:#f0e7dd;--accent:#ff9a76;--accent-soft:#ffe0cc;--mint:#ffe0cc;--lav:#fbe9d0;--green:#e6f2d9;--sky:#e3f0fb;--cream:#fff3d6;--pink:#ffe1d6;--ok:#6fae6c;--warn:#d9534f}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Paperlogy",system-ui,-apple-system,"Malgun Gothic",sans-serif;background:var(--bg);color:var(--ink);font-weight:400;letter-spacing:-.01em}
+  header{display:flex;align-items:center;gap:14px;padding:16px 24px;background:#fffdf9;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+  header h1{font-size:22px;margin:0;font-weight:800;letter-spacing:-.02em;color:var(--accent)}
+  nav{display:flex;flex-wrap:wrap;gap:6px}
+  nav button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 14px;cursor:pointer;font-size:14px;font-family:inherit;font-weight:600;color:#3c3c46;transition:.15s}
+  nav button:hover{background:var(--accent-soft);border-color:var(--accent-soft)}
+  nav button.active{background:var(--accent);color:#fff;border-color:var(--accent);box-shadow:0 2px 6px rgba(255,154,118,.35)}
+  main{padding:22px;max-width:1120px;margin:0 auto}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+  .card{background:var(--card);border:3px solid var(--line);border-radius:24px;padding:20px;box-shadow:0 8px 20px rgba(93,64,55,.06)}
+  .card h3{margin:0 0 10px;font-size:15px;color:var(--sub);font-weight:700}
+  .big{font-size:24px;font-weight:800}
+  ul{margin:0;padding-left:0;list-style:none}
+  li{margin:0;padding:8px 0;border-bottom:1px dashed var(--line)}
+  li:last-child{border-bottom:0}
+  .muted{color:var(--sub);font-size:13px}
+  .tag{font-size:12px;color:#33455c;background:var(--lav);padding:2px 9px;border-radius:999px}
+  .pill{display:inline-block;background:var(--green);color:#244226;border-radius:999px;padding:2px 9px;font-size:12px;margin-right:4px}
+  input,select,textarea{font:inherit;font-size:14px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(48,96,144,.12)}
+  textarea{width:100%;min-height:70px;resize:vertical}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .row>*{flex:0 0 auto}
+  .row .grow{flex:1 1 200px}
+  button{font:inherit;font-size:14px;border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 13px;cursor:pointer;font-weight:600;color:#3c3c46;transition:.15s}
+  button:hover{border-color:#b9b9c4}
+  button.primary{background:var(--accent);color:#fff;border-color:var(--accent);box-shadow:0 3px 10px rgba(255,154,118,.35)}
+  button.primary:hover{background:#ef875f}
+  button.ghost{background:#fafafa}
+  button:disabled{opacity:.5;cursor:default;box-shadow:none}
+  .thumb{width:100%;border-radius:12px;margin-top:8px;object-fit:cover;border:1px solid var(--line)}
+  .imggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+  /* 아이 일기: 제목 아래 줄바꿈해서 사진, 사진 그룹/대표/삭제 */
+  .kid-cover{display:block;margin-bottom:6px}
+  .kid-imgs{display:flex;flex-wrap:wrap;gap:6px}
+  .kid-img img,.kid-photo img{cursor:zoom-in;border-radius:12px;border:1px solid var(--line);max-width:140px;display:block}
+  .kid-photo{position:relative}
+  .kid-photo-bar{display:flex;gap:6px;align-items:center;margin-top:4px}
+  .kid-photo-bar .tag{display:inline-flex;align-items:center;gap:4px}
+  /* 라이트박스(사진 확대) */
+  .lightbox{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:1000;cursor:zoom-out}
+  .lightbox img{max-width:94vw;max-height:94vh;border-radius:10px}
+  .bar{height:9px;background:#eceef2;border-radius:999px;overflow:hidden}
+  .bar>i{display:block;height:100%;background:var(--accent)}
+  dialog{border:0;border-radius:18px;padding:0;max-width:560px;width:92%;box-shadow:0 18px 60px rgba(30,40,60,.2)}
+  dialog::backdrop{background:rgba(30,40,60,.35)}
+  dialog .body{padding:20px}
+  .search-hero{text-align:center;padding:36px 0}
+  .search-hero input{max-width:520px;font-size:18px;padding:14px 18px;border-radius:999px}
+  .daypicker{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .searchbox{display:flex;gap:8px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:6px 8px 6px 18px}
+  .searchbox input{border:0;flex:1;font-size:16px;background:transparent}
+  .searchbox input:focus{box-shadow:none}
+  .sticky{position:sticky;top:76px}
+  /* ── 캘린더(월 그리드) — 파스텔 ── */
+  .cal-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .cal-bar .m{font-size:20px;font-weight:800;min-width:150px}
+  .cal-bar button.sw{width:34px;height:34px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font-size:16px}
+  .cal-week{display:grid;grid-template-columns:repeat(7,1fr)}
+  .cal-week div{padding:8px 4px;text-align:center;font-size:12px;color:var(--sub);font-weight:600}
+  .cal-week .sun{color:#c0392b}.cal-week .sat{color:#2b6cb0}
+  .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+  .cal-cell{min-height:96px;border:1px solid var(--line);border-radius:16px;padding:6px 7px;background:#fff;cursor:pointer;overflow:hidden;transition:transform .12s, box-shadow .12s}
+  .cal-cell:hover{box-shadow:0 6px 16px rgba(93,64,55,.08);transform:translateY(-2px)}
+  .cal-cell.out{opacity:.45}
+  .cal-cell.today{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+  .cal-cell.sel{background:#eef1ff;border-color:var(--accent)}
+  .cal-cell .dnum{font-size:13px;font-weight:700}
+  .cal-cell .ev{font-size:11px;margin-top:3px;padding:2px 6px;border-radius:7px;background:var(--sky);color:#33455c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cal-cell .ev.kd{background:var(--cream);color:#7a5a12}
+  .cal-cell .ev .clip{opacity:.8}
+  .cal-cell .ev{border-left:3px solid transparent}
+  .cal-cell .ev[data-cal="0"]{border-left-color:#e88f6a;background:#fff0e6}
+  .cal-cell .ev[data-cal="1"]{border-left-color:#7aa8e8;background:#eaf2fc}
+  .cal-cell .ev[data-cal="2"]{border-left-color:#7ac78f;background:#e9f6ec}
+  .cal-cell .ev[data-cal="3"]{border-left-color:#c58ff0;background:#f4eafd}
+  .cal-cell .ev[data-cal="4"]{border-left-color:#e8bd5f;background:#fdf5dd}
+  .cal-cell .ev[data-cal="5"]{border-left-color:#e87aa8;background:#fdeaf2}
+  .cal-legend{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+  .cal-legend .chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}
+  .cal-legend .chip.on{border-color:var(--accent);background:var(--accent-soft);font-weight:700}
+  .cal-dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+  .cal-side{display:grid;grid-template-columns:3fr 1fr;gap:16px;align-items:start}
+  @media(max-width:760px){.cal-side{grid-template-columns:1fr}.cal-cell{min-height:70px}.cal-cell .ev{font-size:10px}}
+  .att{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--line)}
+  .ambient{position:fixed;inset:0;background:#15171b;z-index:50;display:none;align-items:center;justify-content:center}
+  .ambient img{max-width:100%;max-height:100%}
+  .ambient .dday{position:fixed;right:20px;bottom:18px;color:#fff;font-size:15px;opacity:.9}
+</style>
+</head>
+<body>
+<header>
+  <h1>🏠 MyBabyPortal</h1>
+  <nav id="tabs"></nav>
+</header>
+<main id="view"></main>
+
+<div class="ambient" id="ambient"><img id="ambientImg" alt="" /><div class="dday" id="ambientDday"></div></div>
+
+<script src="/static/app.js?v=38"></script>
+</body>
+</html>

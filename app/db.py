@@ -1,0 +1,341 @@
+"""SQLite 계층 — 단일 portal.db. 모든 텍스트·메타는 DB(roadmap §2 데이터 원칙).
+
+- 테이블 접두어로 모듈 구분(calendar_*, diary_kid_*, ...).
+- 스키마는 schema_version 으로 관리하고 CREATE TABLE IF NOT EXISTS 로 멱등 적용.
+- 쓰기는 짧은 트랜잭션(원칙 3: 리소스당 기록자 하나 — 단일 DB 큐 역할).
+"""
+from __future__ import annotations
+
+import sqlite3
+from contextlib import contextmanager
+
+from . import config
+
+SCHEMA_VERSION = 1
+
+_SCHEMA = """
+-- 전역 설정(key-value: 홈 위젯 순서, LLM 설정, 앨범 옵션 등)
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT
+);
+
+-- 사용자 프로필(이름으로 구분; 아이 1명 + 부모 등)
+CREATE TABLE IF NOT EXISTS profiles (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    kind       TEXT DEFAULT 'child',   -- child / parent / etc
+    created_at TEXT
+);
+
+-- 게이미피케이션(모듈 6)
+CREATE TABLE IF NOT EXISTS gamification (
+    profile_id     INTEGER PRIMARY KEY,
+    streak_current INTEGER DEFAULT 0,
+    streak_best    INTEGER DEFAULT 0,
+    level          INTEGER DEFAULT 1,
+    points         INTEGER DEFAULT 0,
+    updated_at     TEXT
+);
+
+-- ── 모듈 2 Calendar ──────────────────────────────
+CREATE TABLE IF NOT EXISTS calendar_events (
+    id            TEXT PRIMARY KEY,   -- 구글 event id (수동 입력이면 로컬 id)
+    calendar_id   TEXT DEFAULT 'local',
+    summary       TEXT,
+    description   TEXT,
+    location      TEXT,
+    start_at      TEXT,               -- ISO8601
+    end_at        TEXT,
+    is_all_day    INTEGER DEFAULT 0,
+    status        TEXT DEFAULT 'confirmed',
+    source        TEXT DEFAULT 'local', -- local / google
+    updated_at    TEXT
+);
+CREATE TABLE IF NOT EXISTS calendar_key_dates (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    label      TEXT NOT NULL,
+    date       TEXT NOT NULL,          -- YYYY-MM-DD
+    recurring  INTEGER DEFAULT 1,
+    person     TEXT,
+    created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS calendar_sync_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id    TEXT,
+    kind        TEXT,                   -- conflict/apply/cancel
+    detail      TEXT,
+    at          TEXT
+);
+CREATE TABLE IF NOT EXISTS calendar_attachments (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id   TEXT,
+    file_name  TEXT,
+    rel_path   TEXT,
+    mime       TEXT,
+    bytes      INTEGER,
+    created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_cal_events_start ON calendar_events(start_at);
+CREATE INDEX IF NOT EXISTS idx_cal_events_cal ON calendar_events(calendar_id);
+CREATE INDEX IF NOT EXISTS idx_cal_att_event ON calendar_attachments(event_id);
+
+-- ── 모듈 3 아이 일기장 ───────────────────────────
+CREATE TABLE IF NOT EXISTS diary_kid_entries (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    diary_date  TEXT NOT NULL,          -- YYYY-MM-DD
+    title       TEXT,
+    note        TEXT,
+    crop_status TEXT DEFAULT 'none',    -- none/ok/crop_failed/original_only
+    guide_json  TEXT,
+    album_pick  INTEGER DEFAULT 0,
+    cover_media_id INTEGER,             -- 대표그림(media id)
+    calendar_event_id TEXT,             -- 아이 일기를 구글 캘린더 종일 일정으로 미러링
+    mirror_dirty INTEGER DEFAULT 0,     -- 1=로컬 저장 후 아직 구글 미전송
+    created_at  TEXT,
+    updated_at  TEXT,
+    deleted_at  TEXT
+);
+CREATE TABLE IF NOT EXISTS diary_kid_media (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id   INTEGER,
+    role       TEXT,                    -- original/cropped/thumb/voice
+    rel_path   TEXT,
+    mime       TEXT,
+    bytes      INTEGER,
+    group_id   TEXT,                    -- 같은 업로드(원본+크롭+썸네일) 묶음 키
+    created_at TEXT
+);
+
+-- ── 모듈 4 엄마아빠 일기장 ───────────────────────
+CREATE TABLE IF NOT EXISTS diary_parents_entries (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    author            TEXT,
+    diary_date        TEXT NOT NULL,
+    title             TEXT,
+    body              TEXT,
+    mood              TEXT,
+    calendar_event_id TEXT,
+    mirror_status     TEXT DEFAULT 'local',  -- local/pending/synced/failed
+    cover_media_id    INTEGER,               -- 대표그림(diary_parents_media id)
+    mirror_dirty      INTEGER DEFAULT 0,     -- 1=로컬 저장 후 아직 구글 미전송
+    created_at        TEXT,
+    updated_at        TEXT,
+    deleted_at        TEXT
+);
+CREATE TABLE IF NOT EXISTS diary_parents_media (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id   INTEGER,
+    kind       TEXT,                    -- photo/voice
+    rel_path   TEXT,
+    mime       TEXT,
+    bytes      INTEGER,
+    created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS diary_parents_reactions (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id   INTEGER,
+    author     TEXT,
+    created_at TEXT,
+    UNIQUE(entry_id, author)
+);
+CREATE TABLE IF NOT EXISTS diary_parents_comments (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id   INTEGER,
+    author     TEXT,
+    body       TEXT,
+    created_at TEXT
+);
+
+-- ── 모듈 5 수업 진도(미정 — 틀만) ─────────────────
+CREATE TABLE IF NOT EXISTS progress_subjects (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT,
+    kind       TEXT,
+    created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS progress_logs (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    subject_id INTEGER,
+    log_date   TEXT,
+    minutes    INTEGER,
+    range_from TEXT,
+    range_to   TEXT,
+    note       TEXT,
+    source     TEXT DEFAULT 'manual',
+    created_at TEXT
+);
+
+-- ── 모듈 6 영어 수업 도구 ────────────────────────
+CREATE TABLE IF NOT EXISTS english_series (
+    id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT
+);
+CREATE TABLE IF NOT EXISTS english_books (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    series_id INTEGER,
+    name      TEXT
+);
+CREATE TABLE IF NOT EXISTS english_pages (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    book_id     INTEGER,
+    page_no     INTEGER,
+    ocr_text    TEXT,
+    translation TEXT,
+    audio_path  TEXT,
+    created_at  TEXT
+);
+CREATE TABLE IF NOT EXISTS english_attempts (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_id      INTEGER,
+    prompt_text     TEXT,
+    recognized_text TEXT,
+    correction      TEXT,
+    score           INTEGER,
+    created_at      TEXT
+);
+CREATE TABLE IF NOT EXISTS english_vocabulary (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_id INTEGER,
+    word       TEXT,
+    meaning    TEXT,
+    page_id    INTEGER,
+    created_at TEXT
+);
+
+-- ── 모듈 7 가족 게시판 ───────────────────────────
+CREATE TABLE IF NOT EXISTS board_posts (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind       TEXT DEFAULT 'post',     -- post/memo/notice/poll/checklist
+    author     TEXT,
+    body       TEXT,
+    pinned     INTEGER DEFAULT 0,
+    sort_order INTEGER,
+    posted_at  TEXT,
+    edited_at  TEXT,
+    deleted_at TEXT
+);
+CREATE TABLE IF NOT EXISTS board_media (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id    INTEGER,
+    rel_path   TEXT,
+    mime       TEXT,
+    bytes      INTEGER,
+    created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS board_poll_options (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id    INTEGER,
+    label      TEXT,
+    sort_order INTEGER
+);
+CREATE TABLE IF NOT EXISTS board_poll_votes (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id    INTEGER,
+    option_id  INTEGER,
+    author     TEXT,
+    created_at TEXT,
+    UNIQUE(post_id, author)
+);
+CREATE TABLE IF NOT EXISTS board_checklist_items (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id    INTEGER,
+    text       TEXT,
+    done       INTEGER DEFAULT 0,
+    sort_order INTEGER
+);
+
+-- ── 모듈 8 노트 ─────────────────────────────────
+CREATE TABLE IF NOT EXISTS notes_folders (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    parent_id  INTEGER,
+    name       TEXT,
+    sort_order INTEGER
+);
+CREATE TABLE IF NOT EXISTS notes_docs (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    folder_id  INTEGER,
+    title      TEXT,
+    body_md    TEXT,
+    sort_order INTEGER,
+    created_at TEXT,
+    updated_at TEXT,
+    deleted_at TEXT
+);
+
+-- ── 모듈 10 연간 앨범 ────────────────────────────
+CREATE TABLE IF NOT EXISTS album_exports (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    date_from    TEXT,
+    date_to      TEXT,
+    modules      TEXT,
+    options_json TEXT,
+    rel_path     TEXT,
+    bytes        INTEGER,
+    status       TEXT DEFAULT 'done',
+    created_at   TEXT
+);
+
+CREATE TABLE IF NOT EXISTS schema_version (version INTEGER);
+"""
+
+
+def connect() -> sqlite3.Connection:
+    config.ensure_dirs()
+    conn = sqlite3.connect(config.DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")     # roadmap §3: WAL(백업 일관성)
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+@contextmanager
+def tx():
+    """짧은 쓰기 트랜잭션(단일 큐 역할)."""
+    conn = connect()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def query(sql: str, params: tuple = ()) -> list[sqlite3.Row]:
+    conn = connect()
+    try:
+        return conn.execute(sql, params).fetchall()
+    finally:
+        conn.close()
+
+
+def query_one(sql: str, params: tuple = ()):
+    rows = query(sql, params)
+    return rows[0] if rows else None
+
+
+def migrate() -> None:
+    conn = connect()
+    try:
+        conn.executescript(_SCHEMA)
+        # 기존 DB에 누락된 컬럼 보강(멱등)
+        _add_column_if_missing(conn, "diary_kid_entries", "cover_media_id", "INTEGER")
+        _add_column_if_missing(conn, "diary_kid_entries", "calendar_event_id", "TEXT")
+        _add_column_if_missing(conn, "diary_kid_entries", "mirror_dirty", "INTEGER DEFAULT 0")
+        _add_column_if_missing(conn, "diary_kid_media", "group_id", "TEXT")
+        _add_column_if_missing(conn, "diary_parents_entries", "cover_media_id", "INTEGER")
+        _add_column_if_missing(conn, "diary_parents_entries", "mirror_dirty", "INTEGER DEFAULT 0")
+        row = conn.execute("SELECT version FROM schema_version").fetchone()
+        if row is None:
+            conn.execute("INSERT INTO schema_version(version) VALUES (?)", (SCHEMA_VERSION,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _add_column_if_missing(conn, table: str, column: str, decl: str) -> None:
+    cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
