@@ -24,10 +24,11 @@ def _get(key: str, default: str | None = None) -> str | None:
 def llm_config() -> dict:
     from . import config
     f = config.load_keys().get("llm") or {}
+    base = _get("llm_base_url") or f.get("base_url") or f.get("_ollama_base_url") or f.get("_base_url") or ""
     return {
         "engine": (_get("english_llm_engine") or f.get("engine") or "none").lower(),
         "api_key": _get("llm_api_key") or f.get("api_key") or "",
-        "base_url": _get("llm_base_url") or f.get("base_url") or "",
+        "base_url": base,
         "model": _get("llm_model") or f.get("model") or "",
     }
 
@@ -38,6 +39,8 @@ def is_available() -> bool:
         return False
     if c["engine"] == "ollama":
         return True                     # 로컬은 키 불필요
+    if c["base_url"]:
+        return True                     # 자체/원격 서버(OpenAI 호환) — 키 없어도 허용
     return bool(c["api_key"])
 
 
@@ -81,8 +84,11 @@ def _call(system: str, user: str) -> str:
             base = c["base_url"] or ("https://api.groq.com/openai/v1" if eng == "groq"
                                      else "https://api.openai.com/v1")
             model = model or ("llama-3.3-70b-versatile" if eng == "groq" else "gpt-4o-mini")
-            r = cli.post(f"{base}/chat/completions",
-                         headers={"Authorization": f"Bearer {c['api_key']}"},
+            headers = {"Content-Type": "application/json"}
+            if c["api_key"]:
+                headers["Authorization"] = f"Bearer {c['api_key']}"
+            r = cli.post(f"{base.rstrip('/')}/chat/completions",
+                         headers=headers,
                          json={"model": model, "temperature": 0.2,
                                "messages": [{"role": "system", "content": system},
                                             {"role": "user", "content": user}]})
