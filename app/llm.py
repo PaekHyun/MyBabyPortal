@@ -1,0 +1,120 @@
+"""LLM 클라이언트 — 사전(단어장) 조회용. 설정에서 엔진·키를 읽는다.
+
+- 지원: groq / openai (OpenAI 호환), gemini, ollama(로컬)
+- 용도: 한글이면 한→영, 영어면 영→한(+짧은 영영) 사전형 결과를 JSON으로 받는다.
+- 키는 settings 테이블에 저장(설정 화면 입력). 없으면 available=False.
+"""
+from __future__ import annotations
+
+import json
+import re
+
+import httpx
+
+from . import db
+
+_KOR = re.compile(r"[가-힣]")
+
+
+def _get(key: str, default: str | None = None) -> str | None:
+    row = db.query_one("SELECT value FROM settings WHERE key=?", (key,))
+    return row["value"] if row else default
+
+
+def llm_config() -> dict:
+    return {
+        "engine": (_get("english_llm_engine") or "none").lower(),
+        "api_key": _get("llm_api_key") or "",
+        "base_url": _get("llm_base_url") or "",
+        "model": _get("llm_model") or "",
+    }
+
+
+def is_available() -> bool:
+    c = llm_config()
+    if c["engine"] in ("none", ""):
+        return False
+    if c["engine"] == "ollama":
+        return True                     # 로컬은 키 불필요
+    return bool(c["api_key"])
+
+
+def has_korean(text: str) -> bool:
+    return bool(_KOR.search(text or ""))
+
+
+def _prompt(term: str) -> tuple[str, str]:
+    """(system, user). 한글이면 한→영, 아니면 영→한(+영영)."""
+    if has_korean(term):
+        sys = ("You are a Korean→English dictionary for children. "
+               "Given a Korean word, return the most common English word(s). "
+               "Reply ONLY compact JSON: {\"entries\":[{\"pos\":\"noun\",\"term_en\":\"apple\","
+               "\"meaning_ko\":\"사과\",\"definition_en\":\"a round fruit\",\"example_en\":\"I ate an apple.\","
+               "\"example_ko\":\"나는 사과를 먹었다.\"}]}")
+    else:
+        sys = ("You are an English→Korean dictionary for children. "
+               "Given an English word, return Korean meanings and a short English definition. "
+               "Reply ONLY compact JSON: {\"entries\":[{\"pos\":\"noun\",\"meaning_ko\":\"사과\","
+               "\"definition_en\":\"a round fruit\",\"example_en\":\"I ate an apple.\",\"example_ko\":\"나는 사과를 먹었다.\"}]}")
+    return sys, f"word: {term}"
+
+
+def _extract_json(text: str) -> dict:
+    """LLM 응답에서 JSON만 뽑아 파싱."""
+    t = (text or "").strip()
+    t = re.sub(r"^```(json)?|```$", "", t).strip()
+    i, j = t.find("{"), t.rfind("}")
+    if i >= 0 and j > i:
+        t = t[i:j + 1]
+    return json.loads(t)
+
+
+def _call(system: str, user: str) -> str:
+    c = llm_config()
+    eng = c["engine"]
+    model = c["model"]
+    with httpx.Client(timeout=25) as cli:
+        if eng in ("groq", "openai"):
+            base = c["base_url"] or ("https://api.groq.com/openai/v1" if eng == "groq"
+                                     else "https://api.openai.com/v1")
+            model = model or ("llama-3.3-70b-versatile" if eng == "groq" else "gpt-4o-mini")
+            r = cli.post(f"{base}/chat/completions",
+                         headers={"Authorization": f"Bearer {c['api_key']}"},
+                         json={"model": model, "temperature": 0.2,
+                               "messages": [{"role": "system", "content": system},
+                                            {"role": "user", "content": user}]})
+            r.raise_for_status()
+            return r.json()["choices"][0]["message"]["content"]
+        if eng == "gemini":
+            model = model or "gemini-1.5-flash"
+            r = cli.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                         params={"key": c["api_key"]},
+                         json={"contents": [{"parts": [{"text": system + "\n\n" + user}]}]})
+            r.raise_for_status()
+            return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+        if eng == "ollama":
+            base = c["base_url"] or "http://localhost:11434"
+            model = model or "qwen2.5:7b"
+            r = cli.post(f"{base}/api/chat",
+                         json={"model": model, "stream": False,
+                               "messages": [{"role": "system", "content": system},
+                                            {"role": "user", "content": user}]})
+            r.raise_for_status()
+            return r.json()["message"]["content"]
+    raise RuntimeError("지원하지 않는 LLM 엔진")
+
+
+def lookup(term: str) -> dict:
+    """LLM 사전 조회. {ok, source, entries:[...]} 또는 {ok:False, reason}."""
+    term = (term or "").strip()
+    if not term:
+        return {"ok": False, "reason": "empty"}
+    if not is_available():
+        return {"ok": False, "reason": "no_llm"}
+    sys, user = _prompt(term)
+    try:
+        data = _extract_json(_call(sys, user))
+        entries = data.get("entries") or []
+        return {"ok": True, "source": llm_config()["engine"], "term": term, "entries": entries}
+    except Exception as ex:  # noqa: BLE001
+        return {"ok": False, "reason": "error", "detail": str(ex)[:200]}

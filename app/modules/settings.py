@@ -9,7 +9,7 @@ import json
 
 from fastapi import APIRouter, HTTPException
 
-from .. import db, gcal
+from .. import db, gcal, llm
 
 router = APIRouter(prefix="/api/v1/settings", tags=["settings"])
 
@@ -91,7 +91,10 @@ def get_settings():
             "azure_speech_region": azure_region(),
             "azure_key_set": bool(_azure_key()),
             "speaking_available": speaking_available(),
-            "speaking_enabled": speaking_enabled()}
+            "speaking_enabled": speaking_enabled(),
+            "english_llm_engine": _get("english_llm_engine") or "none",
+            "llm_key_set": bool(_get("llm_api_key")),
+            "llm_available": llm.is_available()}
 
 
 @router.put("")
@@ -125,6 +128,23 @@ def update_settings(payload: dict):
                 raise HTTPException(400, "줄간격은 1.0~3.0 입니다")
             _set(key, str(v))
             changed[key] = v
+
+    # 영어 — LLM(사전·번역) 엔진·키
+    if "english_llm_engine" in payload:
+        eng = str(payload["english_llm_engine"] or "none").lower()
+        if eng not in ("none", "groq", "openai", "gemini", "ollama"):
+            raise HTTPException(400, "지원하지 않는 LLM 엔진입니다")
+        _set("english_llm_engine", eng)
+        changed["english_llm_engine"] = eng
+    if str(payload.get("llm_api_key") or "").strip():
+        _set("llm_api_key", str(payload["llm_api_key"]).strip())
+        changed["llm_key_set"] = True
+    if "llm_model" in payload:
+        _set("llm_model", str(payload["llm_model"] or "").strip())
+        changed["llm_model"] = True
+    if "llm_base_url" in payload:
+        _set("llm_base_url", str(payload["llm_base_url"] or "").strip())
+        changed["llm_base_url"] = True
 
     # 영어 — 발음평가 엔진(Azure Speech Pronunciation)
     if "english_pron_engine" in payload:

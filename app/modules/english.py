@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
-from .. import config, db, utils
+from .. import config, db, llm, utils
 
 router = APIRouter(prefix="/api/v1/english", tags=["english"])
 
@@ -100,6 +100,59 @@ def update_page(pid: int, payload: dict):
         with db.tx() as c:
             c.execute(f"UPDATE english_pages SET {', '.join(sets)} WHERE id = ?", tuple(params))
     return {"ok": True}
+
+
+# ── 단어 사전 검색(한글→한영 / 영어→영한·영영) ────
+@router.get("/dict")
+def dict_lookup(q: str = ""):
+    """단어 사전. 한글이면 LLM(한→영), 영어면 LLM(영→한) + dictionaryapi.dev(영영 보강)."""
+    q = (q or "").strip()
+    if not q:
+        raise HTTPException(400, "검색어를 입력하세요")
+    out = {"term": q, "entries": [], "en_defs": [], "source": []}
+    if llm.has_korean(q):
+        # 한글 → 한영(LLM)
+        r = llm.lookup(q)
+        if r.get("ok"):
+            out["entries"] = r.get("entries", [])
+            out["source"].append("llm")
+        else:
+            out["llm_reason"] = r.get("reason")
+    else:
+        # 영어 → 영한(LLM)
+        r = llm.lookup(q)
+        if r.get("ok"):
+            out["entries"] = r.get("entries", [])
+            out["source"].append("llm")
+        else:
+            out["llm_reason"] = r.get("reason")
+        # 영어 → 영영(무료 사전 API, 보강)
+        out["en_defs"] = _en_dict(q)
+        if out["en_defs"]:
+            out["source"].append("dictionaryapi")
+    return out
+
+
+def _en_dict(word: str) -> list:
+    """dictionaryapi.dev 영영 정의·발음. 실패하면 빈 목록."""
+    import httpx
+    try:
+        with httpx.Client(timeout=httpx.Timeout(6.0, connect=4.0)) as c:
+            r = c.get(f"https://api.dictionaryapi.dev/api/v2/entries/en/{word}")
+            if r.status_code != 200:
+                return []
+            data = r.json()
+        defs = []
+        for item in data[:2]:
+            for m in item.get("meanings", [])[:3]:
+                defs.append({
+                    "pos": m.get("partOfSpeech", ""),
+                    "definition": (m.get("definitions") or [{}])[0].get("definition", ""),
+                    "example": (m.get("definitions") or [{}])[0].get("example", ""),
+                })
+        return defs
+    except Exception:  # noqa: BLE001
+        return []
 
 
 # ── 단어장(모듈 8 연동은 노트 쪽 append로) ─────────

@@ -877,8 +877,11 @@ async function enLearn() {
           <div class="muted" style="margin-top:4px">${speakingOn ? "녹음 후 문법·발음 결과가 표시됩니다." : "설정→영어에서 Azure 발음 API 키를 넣으면 녹음 활성화."}</div>
           <div id="enResult" style="margin-top:8px"></div>
         </div>
-        <div class="card"><h3>나만의 단어장</h3>
-          <div class="row"><input class="grow" id="enWord" placeholder="단어"><input class="grow" id="enMean" placeholder="뜻"><button class="primary" id="enWordAdd">추가</button></div>
+        <div class="card"><h3>📖 단어 사전 · 단어장</h3>
+          <div class="row"><input class="grow" id="enDictQ" placeholder="한글 또는 영어 단어 (예: 사과 / apple)"><button class="primary" id="enDictGo">검색</button></div>
+          <div id="enDictRes" style="margin-top:8px"></div>
+          <hr style="border:0;border-top:1px dashed var(--line);margin:12px 0">
+          <div class="muted">저장한 단어</div>
           <ul>${vocab.vocabulary.map((w) => `<li><b>${esc(w.word)}</b> — ${esc(w.meaning || "")}</li>`).join("") || "<li class='muted'>없음</li>"}</ul></div>
         <div class="card" style="margin-top:12px"><h3>게이미피케이션</h3>
           <div>${gam.all.map((g) => `<span class="tag">프로필 ${g.profile_id} · Lv.${g.level} · ${g.points}pt</span>`).join(" ") || "<span class='muted'>기록 없음</span>"}</div></div>
@@ -916,7 +919,27 @@ async function enLearn() {
       ? `<div class="muted">🎙 녹음 → STT → 등급(문법+발음) + 상위 단계 문장 + 다시 듣기 (다음 단계에서 연결)</div>`
       : `<div class="muted">🎙 녹음 → 정확도 + 발음 점수 (다음 단계에서 연결)</div>`;
   };
-  $("#enWordAdd").onclick = async () => { await post("/english/vocabulary", { word: $("#enWord").value, meaning: $("#enMean").value, page_id: p.id }); enLearn(); };
+  $("#enDictGo").onclick = async () => {
+    const q = $("#enDictQ").value.trim(); if (!q) return;
+    $("#enDictRes").innerHTML = `<div class="muted">검색 중…</div>`;
+    try {
+      const d = await api(`/english/dict?q=${encodeURIComponent(q)}`);
+      if (!d.entries.length && !d.en_defs.length) {
+        $("#enDictRes").innerHTML = `<div class="muted">결과 없음${d.llm_reason === "no_llm" ? " — 설정→영어에서 LLM 키를 넣으세요" : ""}</div>`; return;
+      }
+      $("#enDictRes").innerHTML = d.entries.map((en) => `
+        <div class="card" style="margin:6px 0"><div class="row"><b>${esc(en.term_en || q)}</b> <span class="tag">${esc(en.pos || "")}</span>
+          <button class="ghost" data-save="${esc(en.term_en || q)}" data-mean="${esc(en.meaning_ko || "")}">＋ 담기</button></div>
+          <div>${esc(en.meaning_ko || "")}</div>
+          ${en.definition_en ? `<div class="muted">${esc(en.definition_en)}</div>` : ""}
+          ${en.example_en ? `<div class="muted" style="margin-top:2px">e.g. ${esc(en.example_en)}${en.example_ko ? " — " + esc(en.example_ko) : ""}</div>` : ""}</div>`).join("") +
+        (d.en_defs.length ? `<div class="card" style="margin:6px 0"><div class="muted">영영 (dictionaryapi.dev)</div>${d.en_defs.map((x) => `<div><span class="tag">${esc(x.pos)}</span> ${esc(x.definition)}</div>`).join("")}</div>` : "");
+      $("#enDictRes").querySelectorAll("[data-save]").forEach((b) => b.onclick = async () => {
+        await post("/english/vocabulary", { word: b.dataset.save, meaning: b.dataset.mean, page_id: p.id });
+        enLearn();
+      });
+    } catch (e) { $("#enDictRes").innerHTML = `<div class="muted">검색 실패</div>`; }
+  };
 }
 
 // ── 모듈 7: 게시판 ──────────────────────────────
@@ -1172,7 +1195,28 @@ async function viewSettings() {
       <label class="tag" style="opacity:${avail ? "1" : ".5"}">
         <input type="checkbox" id="setSpeak" style="width:auto" ${st.speaking_enabled ? "checked" : ""} ${avail ? "" : "disabled"}> 말하기 평가 사용</label>
       <div class="muted" style="margin-top:6px">${avail ? "키가 설정되어 말하기 평가를 켤 수 있습니다." : "발음 API 키가 설정되지 않아 말하기 평가를 켤 수 없습니다(체크박스 비활성)."}</div>
+      <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
+      <h3>영어 · 단어 사전(LLM)</h3>
+      <div class="muted">단어장 검색에 사용합니다. 한글이면 한→영, 영어면 영→한+영영(무료사전 보강).</div>
+      <div class="row" style="margin-top:8px"><span class="muted">LLM 엔진</span>
+        <select id="setLlmEng" style="width:220px">
+          ${[["none","없음"],["groq","Groq (무료 티어, 권장)"],["gemini","Google Gemini"],["openai","OpenAI (유료)"],["ollama","로컬 Ollama"]].map(([v,l]) => `<option value="${v}" ${st.english_llm_engine === v ? "selected" : ""}>${l}</option>`).join("")}
+        </select></div>
+      <div class="row" style="margin-top:8px"><input id="setLlmKey" type="password" class="grow" placeholder="${st.llm_key_set ? "API 키 설정됨 (변경 시에만 입력)" : "API 키"}" />
+        <input id="setLlmModel" class="grow" placeholder="모델(선택)" value="${esc(st.llm_model || "")}" ${st.llm_model ? "" : "hidden"} /></div>
+      <div class="row" style="margin-top:8px"><button class="primary" id="setLlmSave">LLM 설정 저장</button>
+        <span class="muted">${st.llm_available ? "✅ 사용 가능" : "키/엔진 미설정"}</span></div>
       <div id="setMsg" class="muted" style="margin-top:8px"></div></div>`;
+    $("#setLlmSave").onclick = async () => {
+      const pl = { english_llm_engine: $("#setLlmEng").value };
+      const k = $("#setLlmKey").value.trim();
+      if (k) pl.llm_api_key = k;
+      const mm = $("#setLlmModel").value.trim();
+      if (mm) pl.llm_model = mm;
+      await _putSettings(pl);
+      $("#setMsg").textContent = "저장했습니다.";
+      viewSettings();
+    };
     $("#setEngSave").onclick = async () => {
       const pl = { english_pron_engine: $("#setPronEng").value, azure_speech_region: $("#setAzRegion").value.trim() };
       const key = $("#setAzKey").value.trim();
