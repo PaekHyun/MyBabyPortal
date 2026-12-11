@@ -22,11 +22,13 @@ def _get(key: str, default: str | None = None) -> str | None:
 
 
 def llm_config() -> dict:
+    from . import config
+    f = config.load_keys().get("llm") or {}
     return {
-        "engine": (_get("english_llm_engine") or "none").lower(),
-        "api_key": _get("llm_api_key") or "",
-        "base_url": _get("llm_base_url") or "",
-        "model": _get("llm_model") or "",
+        "engine": (_get("english_llm_engine") or f.get("engine") or "none").lower(),
+        "api_key": _get("llm_api_key") or f.get("api_key") or "",
+        "base_url": _get("llm_base_url") or f.get("base_url") or "",
+        "model": _get("llm_model") or f.get("model") or "",
     }
 
 

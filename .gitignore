@@ -12,6 +12,8 @@ secrets/*
 !secrets/*.example.json
 !secrets/*.example.txt
 _cred_api.txt
+_cred_key.json
+_cred_key.txt
 *.key
 *.pem
 

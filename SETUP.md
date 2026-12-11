@@ -216,3 +216,20 @@ python -c "import cv2; print('cv2', cv2.__version__)"
 - 환경변수로 경로 지정: `set PORTAL_PERSPECTIVE_CROP=D:\path\PerspectiveCrop`
 - 또는 저장소 **형제 폴더** `PerspectiveCrop/`에 두면 자동으로 인식됩니다.
 탐색 순서: **내장(app/) → 환경변수 → 형제 폴더**.
+
+
+## 12. API 키 설정 (영어: LLM·발음평가)
+
+영어의 **사전·번역·그림설명(LLM)** 과 **말하기 평가(Azure Speech)** 키는
+**설정(⚙️) → 영어** 화면에서 넣거나, 파일로 관리할 수 있습니다.
+
+### 파일로 넣기 (권장)
+1. `secrets/_cred_key.example.json` 을 **`data/secrets/_cred_key.json`** 로 복사
+2. 값 채우기:
+   - `llm.engine`: `groq`(권장·무료) / `gemini` / `openai` / `ollama`
+   - `llm.api_key`: 해당 서비스 키 (dictionaryapi.dev 는 키 불필요)
+   - `azure_speech.key` + `azure_speech.region`: Microsoft **Azure Speech**(발음평가, 월 5시간 무료)
+3. 저장 후 서버 재시작
+
+> 우선순위: **설정 화면 입력 > `_cred_key.json`**. `data/` 는 git 제외입니다.
+

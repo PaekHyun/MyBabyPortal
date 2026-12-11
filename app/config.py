@@ -32,6 +32,19 @@ BASE_URL = os.environ.get("PORTAL_BASE_URL", f"{_SCHEME}://{HOST}:{PORT}")
 
 # LLM/STT 자격증명 파일 (data/secrets, git 제외)
 CRED_FILE = SECRETS_DIR / "_cred_api.txt"
+# 사용자가 직접 키를 채우는 JSON 파일(권장). 예: secrets/_cred_key.example.json 참고
+KEYS_FILE = SECRETS_DIR / "_cred_key.json"
+
+
+def load_keys() -> dict:
+    """_cred_key.json(사용자 작성·git 제외)을 읽는다. 없거나 오류면 빈 dict."""
+    import json as _json
+    try:
+        if KEYS_FILE.exists():
+            return _json.loads(KEYS_FILE.read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001
+        pass
+    return {}
 
 # 구글 캘린더 연동 (git 제외) — 명시 지정 방식
 GOOGLE_CRED_FILE = SECRETS_DIR / "google_calendar.json"   # client_id/secret + calendar_ids

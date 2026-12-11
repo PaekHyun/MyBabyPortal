@@ -9,7 +9,7 @@ import json
 
 from fastapi import APIRouter, HTTPException
 
-from .. import db, gcal, llm
+from .. import config, db, gcal, llm
 
 router = APIRouter(prefix="/api/v1/settings", tags=["settings"])
 
@@ -60,17 +60,26 @@ def bd_line_height() -> float:
 
 # ── 영어 음성(말하기 평가) 설정 ──────────────────
 def english_pron_engine() -> str:
-    """발음평가 엔진: 'none'(없음) | 'azure'(Azure Speech·월 5시간 무료)."""
+    """발음평가 엔진: 'none' | 'azure'(Azure Speech·월 5시간 무료).
+
+    Azure 키가 있으면(설정 화면 or _cred_key.json ) 엔진을 azure 로 본다.
+    on/off 는 '말하기 평가 사용' 체크박스(english_speaking_enabled)로 제어한다.
+    """
+    f = config.load_keys().get("azure_speech") or {}
+    if _get("azure_speech_key") or f.get("key"):
+        return "azure"
     v = (_get("english_pron_engine") or "none").lower()
     return v if v in ("none", "azure") else "none"
 
 
 def azure_region() -> str:
-    return _get("azure_speech_region") or ""
+    f = config.load_keys().get("azure_speech") or {}
+    return _get("azure_speech_region") or f.get("region") or ""
 
 
 def _azure_key() -> str:
-    return _get("azure_speech_key") or ""
+    f = config.load_keys().get("azure_speech") or {}
+    return _get("azure_speech_key") or f.get("key") or ""
 
 
 def speaking_available() -> bool:
@@ -92,8 +101,8 @@ def get_settings():
             "azure_key_set": bool(_azure_key()),
             "speaking_available": speaking_available(),
             "speaking_enabled": speaking_enabled(),
-            "english_llm_engine": _get("english_llm_engine") or "none",
-            "llm_key_set": bool(_get("llm_api_key")),
+            "english_llm_engine": llm.llm_config()["engine"],
+            "llm_key_set": bool(llm.llm_config()["api_key"]),
             "llm_available": llm.is_available()}
 
 
