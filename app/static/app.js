@@ -917,6 +917,21 @@ async function enManage() {
   }
 }
 
+// ── 학습 모드 디스패처(그림 / 따라읽기 / 단어장) ──
+async function enLearn() {
+  const st = await api("/settings").catch(() => ({}));
+  const v = view();
+  v.innerHTML = `<div class="row" style="margin-bottom:12px" id="enModeTabs"></div><div id="enModeBody"></div>`;
+  const tabs = $("#enModeTabs");
+  for (const [k, label] of [["picture", "🖼 그림 보고 말하기"], ["read", "📖 따라 읽기"], ["vocab", "📓 단어장"]]) {
+    const b = el(`<button class="${k === ENMODE ? "active" : ""}">${label}</button>`);
+    b.onclick = () => { ENMODE = k; enLearn(); };
+    tabs.appendChild(b);
+  }
+  if (ENMODE === "vocab") return await enVocab(st);
+  return await enPages(st);
+}
+
 // ── 모드 A/B: 그림 보고 말하기 / 따라 읽기 ──
 async function enPages(st) {
   const kind = ENMODE === "picture" ? "picture" : "read";   // 모드별 자료 분리
