@@ -1443,7 +1443,7 @@ async function viewSettings() {
 const ROUTES = { home: viewHome, calendar: viewCalendar, kid: viewKid, parents: viewParents, progress: viewProgress, english: viewEnglish, board: viewBoard, notes: viewNotes, search: viewSearch, album: viewAlbum, settings: viewSettings };
 async function route() {
   renderTabs();
-  const key = location.hash.slice(1) || "home";
+  const key = (location.hash.slice(1) || new URLSearchParams(location.search).get("view") || "home").split("?")[0];
   const fn = ROUTES[key] || viewHome;
   view().innerHTML = `<div class="muted">불러오는 중…</div>`;
   try { await fn(); } catch (e) { view().innerHTML = `<div class="card" style="color:var(--warn)">오류: ${esc(e.message)}</div>`; }
