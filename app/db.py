@@ -183,6 +183,7 @@ CREATE TABLE IF NOT EXISTS english_pages (
     ocr_text    TEXT,
     translation TEXT,
     audio_path  TEXT,
+    image_path  TEXT,                    -- 페이지 대표 이미지(상대경로)
     created_at  TEXT
 );
 CREATE TABLE IF NOT EXISTS english_attempts (
@@ -326,6 +327,7 @@ def migrate() -> None:
         _add_column_if_missing(conn, "diary_kid_entries", "mirror_dirty", "INTEGER DEFAULT 0")
         _add_column_if_missing(conn, "diary_kid_media", "group_id", "TEXT")
         _add_column_if_missing(conn, "diary_parents_entries", "cover_media_id", "INTEGER")
+        _add_column_if_missing(conn, "english_pages", "image_path", "TEXT")
         _add_column_if_missing(conn, "diary_parents_entries", "mirror_dirty", "INTEGER DEFAULT 0")
         row = conn.execute("SELECT version FROM schema_version").fetchone()
         if row is None:

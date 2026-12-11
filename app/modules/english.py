@@ -66,13 +66,25 @@ def create_page(payload: dict):
 
 
 @router.get("/pages/{pid}/audio")
-def get_page_audio(pid: int):
+def get_page_audio(pid: int, rate: float = 1.0):
     """페이지 TTS 음성 서빙. 아직 없으면 404(프론트에서 비활성)."""
     row = db.query_one("SELECT audio_path FROM english_pages WHERE id=?", (pid,))
     if not row or not row["audio_path"]:
         raise HTTPException(404, "audio not found")
     try:
         return utils.file_response(row["audio_path"], "audio/mpeg")
+    except FileNotFoundError:
+        raise HTTPException(404, "file missing")
+
+
+@router.get("/pages/{pid}/image")
+def get_page_image(pid: int):
+    """페이지 대표 이미지(썬네일·본문). 아직 없으면 404."""
+    row = db.query_one("SELECT image_path FROM english_pages WHERE id=?", (pid,))
+    if not row or not row["image_path"]:
+        raise HTTPException(404, "image not found")
+    try:
+        return utils.file_response(row["image_path"])
     except FileNotFoundError:
         raise HTTPException(404, "file missing")
 

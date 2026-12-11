@@ -829,45 +829,93 @@ async function enManage() {
 }
 
 // ── 학습 서브탭 ──
+let ENMODE = "picture";   // picture(그림 보고 말하기) / read(따라 읽기)
+let ENPLAYERS = {};        // 시리즈 접힘 상태
 async function enLearn() {
   const st = await api("/settings").catch(() => ({}));
+  const series = await api("/english/series");
+  const books = await api("/english/books");
   const pages = await api("/english/pages");
   const vocab = await api("/english/vocabulary");
   const gam = await api("/english/gamification");
   const body = $("#enBody");
   const list = pages.pages;
+  const speakingOn = !!st.speaking_available;
   if (!list.length) {
     body.innerHTML = `<div class="card"><div class="muted">학습할 자료가 없습니다. 🗂 자료관리에서 먼저 추가하세요.</div></div>`;
     return;
   }
   if (ENPAGE == null || ENPAGE >= list.length) ENPAGE = 0;
   const p = list[ENPAGE];
-  const speakingOn = !!st.speaking_available;
+  const bookName = (books.books.find((b) => b.id === p.book_id) || {}).name || "(책)";
+  // 오른쪽 트리: 시리즈 > 책 (+ 페이지 목록)
+  const tree = series.series.map((s) => {
+    const bs = books.books.filter((b) => b.series_id === s.id);
+    const open = ENPLAYERS[s.id] !== false;
+    return `<div style="margin-top:4px"><button class="ghost" data-src="${s.id}" style="padding:2px 4px">${open ? "▾" : "▸"} ${esc(s.name)}</button>` +
+      (open ? bs.map((b) => `<div style="margin-left:10px"><button class="ghost" data-book="${b.id}" style="padding:1px 4px">📕 ${esc(b.name)}</button></div>`).join("") : "") + `</div>`;
+  }).join("");
   body.innerHTML = `
-    <div class="card" style="margin-bottom:12px">
-      <div class="row" style="justify-content:space-between">
-        <button class="ghost" id="enPrev" ${ENPAGE === 0 ? "disabled" : ""}>◀</button>
-        <b>${ENPAGE + 1} / ${list.length} 페이지</b>
-        <button class="ghost" id="enNext" ${ENPAGE === list.length - 1 ? "disabled" : ""}>▶</button>
+    <div class="row" style="margin-bottom:8px" id="enModeTabs"></div>
+    <div class="grid" style="grid-template-columns:1fr 240px;gap:12px">
+      <div>
+        <div class="card" style="margin-bottom:12px">
+          <div class="row" style="justify-content:space-between">
+            <button class="ghost" id="enPrev" ${ENPAGE === 0 ? "disabled" : ""}>◀</button>
+            <b>${esc(bookName)} · ${ENPAGE + 1}/${list.length}</b>
+            <button class="ghost" id="enNext" ${ENPAGE === list.length - 1 ? "disabled" : ""}>▶</button>
+          </div>
+          <div id="enStage" style="margin-top:10px"></div>
+          <div class="row" style="margin-top:10px">
+            <button class="ghost" id="enPlayBtn">🔊 읽어주기</button>
+            <span class="muted">속도</span>
+            <select id="enRate" style="width:90px">
+              <option value="0.5">0.5×</option><option value="0.75">0.75×</option>
+              <option value="1" selected>1.0×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select>
+            <button class="primary" id="enRecBtn" ${speakingOn ? "" : "disabled"}>🎙 녹음 시작</button>
+          </div>
+          <div class="muted" style="margin-top:4px">${speakingOn ? "녹음 후 문법·발음 결과가 표시됩니다." : "설정→영어에서 Azure 발음 API 키를 넣으면 녹음 활성화."}</div>
+          <div id="enResult" style="margin-top:8px"></div>
+        </div>
+        <div class="card"><h3>나만의 단어장</h3>
+          <div class="row"><input class="grow" id="enWord" placeholder="단어"><input class="grow" id="enMean" placeholder="뜻"><button class="primary" id="enWordAdd">추가</button></div>
+          <ul>${vocab.vocabulary.map((w) => `<li><b>${esc(w.word)}</b> — ${esc(w.meaning || "")}</li>`).join("") || "<li class='muted'>없음</li>"}</ul></div>
+        <div class="card" style="margin-top:12px"><h3>게이미피케이션</h3>
+          <div>${gam.all.map((g) => `<span class="tag">프로필 ${g.profile_id} · Lv.${g.level} · ${g.points}pt</span>`).join(" ") || "<span class='muted'>기록 없음</span>"}</div></div>
       </div>
-      <div class="kid-cover" style="font-size:22px;line-height:1.7;margin-top:10px">${nl2br(p.ocr_text || "(빈 페이지)")}</div>
-      <div class="muted" style="margin-top:4px">${nl2br(p.translation || "")}</div>
-      <div class="row" style="margin-top:10px">
-        <button class="ghost" id="enPlay" ${p.audio_path ? "" : "disabled"}>🔊 읽어주기</button>
-        <label class="tag"><input type="checkbox" id="enSpeak" style="width:auto" ${speakingOn ? "" : "disabled"}> 🎙 말하기 평가</label>
-        <span class="muted">${speakingOn ? "문법+발음 채점" : "설정에서 발음 API 키를 넣으면 활성"}</span>
-      </div>
-      <div id="enSpeakBox" style="margin-top:8px"></div>
-    </div>
-    <div class="card"><h3>나만의 단어장</h3>
-      <div class="row"><input class="grow" id="enWord" placeholder="단어"><input class="grow" id="enMean" placeholder="뜻"><button class="primary" id="enWordAdd">추가</button></div>
-      <ul>${vocab.vocabulary.map((w) => `<li><b>${esc(w.word)}</b> — ${esc(w.meaning || "")}</li>`).join("") || "<li class='muted'>없음</li>"}</ul></div>
-    <div class="card"><h3>게이미피케이션</h3>
-      <div>${gam.all.map((g) => `<span class="tag">프로필 ${g.profile_id} · Lv.${g.level} · ${g.points}pt</span>`).join(" ") || "<span class='muted'>기록 없음</span>"}</div></div>`;
+      <div class="card"><h3>📚 시리즈 / 책</h3>${tree}</div>
+    </div>`;
+  // 모드 탭
+  const mt = $("#enModeTabs");
+  for (const [k, label] of [["picture", "🖼 그림 보고 말하기"], ["read", "📖 따라 읽기"]]) {
+    const b = el(`<button class="${k === ENMODE ? "active" : ""}">${label}</button>`);
+    b.onclick = () => { ENMODE = k; enLearn(); };
+    mt.appendChild(b);
+  }
+  // 단계(모드별)
+  const stage = $("#enStage");
+  const img = p.image_path ? `<img class="thumb" style="max-width:100%;max-height:320px" src="${API}/english/pages/${p.id}/image">` : "";
+  if (ENMODE === "picture") {
+    stage.innerHTML = img + `<div class="muted" style="margin-top:6px">사진을 보고 영어로 말해 보세요.</div>`;
+  } else {
+    stage.innerHTML = img + `<div class="kid-cover" style="font-size:20px;line-height:1.7">${nl2br(p.ocr_text || "(빈 페이지)")}</div>` +
+      `<div class="muted" style="margin-top:4px">${nl2br(p.translation || "")}</div>`;
+  }
+  // 트리 접기/페이지 선택
+  body.querySelectorAll("[data-src]").forEach((b) => b.onclick = () => { const id = b.dataset.src; ENPLAYERS[id] = ENPLAYERS[id] === false ? true : false; enLearn(); });
+  body.querySelectorAll("[data-book]").forEach((b) => b.onclick = () => {
+    const bid = b.dataset.book;
+    const idx = list.findIndex((x) => String(x.book_id) === String(bid));
+    if (idx >= 0) { ENPAGE = idx; enLearn(); }
+  });
   $("#enPrev").onclick = () => { ENPAGE--; enLearn(); };
   $("#enNext").onclick = () => { ENPAGE++; enLearn(); };
-  $("#enPlay").onclick = () => { const a = new Audio(`${API}/english/pages/${p.id}/audio`); a.play().catch(() => {}); };
-  $("#enSpeak").onchange = (ev) => { $("#enSpeakBox").innerHTML = ev.target.checked ? `<div class="muted">🎙 녹음 버튼은 다음 단계에서 연결됩니다(문법+발음 카드).</div><button class="ghost" disabled>🎙 녹음(준비 중)</button>` : ""; };
+  $("#enPlayBtn").onclick = () => { const a = new Audio(`${API}/english/pages/${p.id}/audio?rate=${$("#enRate").value}`); a.play().catch(() => {}); };
+  $("#enRecBtn").onclick = () => {
+    $("#enResult").innerHTML = ENMODE === "picture"
+      ? `<div class="muted">🎙 녹음 → STT → 등급(문법+발음) + 상위 단계 문장 + 다시 듣기 (다음 단계에서 연결)</div>`
+      : `<div class="muted">🎙 녹음 → 정확도 + 발음 점수 (다음 단계에서 연결)</div>`;
+  };
   $("#enWordAdd").onclick = async () => { await post("/english/vocabulary", { word: $("#enWord").value, meaning: $("#enMean").value, page_id: p.id }); enLearn(); };
 }
 
