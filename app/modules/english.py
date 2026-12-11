@@ -28,43 +28,69 @@ def create_series(payload: dict):
 
 
 @router.get("/books")
-def list_books(series_id: int | None = None):
+def list_books(series_id: int | None = None, kind: str | None = None):
+    sql = "SELECT * FROM english_books"; params: list = []
     if series_id:
-        rows = db.query("SELECT * FROM english_books WHERE series_id=? ORDER BY name", (series_id,))
-    else:
-        rows = db.query("SELECT * FROM english_books ORDER BY name")
-    return {"books": [dict(r) for r in rows]}
+        sql += " WHERE series_id=?"; params.append(series_id)
+    if kind:
+        sql += (" AND" if series_id else " WHERE") + " kind=?"; params.append(kind)
+    return {"books": [dict(r) for r in db.query(sql + " ORDER BY name", tuple(params))]}
 
 
 @router.post("/books")
 def create_book(payload: dict):
     with db.tx() as c:
-        cur = c.execute("INSERT INTO english_books(series_id, name) VALUES (?,?)",
-                        (payload.get("series_id"), payload.get("name", "")))
+        cur = c.execute("INSERT INTO english_books(series_id, name, kind) VALUES (?,?,?)",
+                        (payload.get("series_id"), payload.get("name", ""), payload.get("kind", "read")))
         return {"id": cur.lastrowid}
 
 
 @router.get("/pages")
-def list_pages(book_id: int | None = None):
+def list_pages(book_id: int | None = None, kind: str | None = None):
+    sql = "SELECT * FROM english_pages"; params: list = []
     if book_id:
-        rows = db.query("SELECT * FROM english_pages WHERE book_id=? ORDER BY page_no", (book_id,))
-    else:
-        rows = db.query("SELECT * FROM english_pages ORDER BY id")
-    return {"pages": [dict(r) for r in rows]}
+        sql += " WHERE book_id=?"; params.append(book_id)
+    if kind:
+        sql += (" AND" if book_id else " WHERE") + " kind=?"; params.append(kind)
+    return {"pages": [dict(r) for r in db.query(sql + " ORDER BY id", tuple(params))]}
 
 
 @router.post("/pages")
 def create_page(payload: dict):
-    done = payload.get("book_id")
     with db.tx() as c:
         cur = c.execute(
-            "INSERT INTO english_pages(book_id, page_no, ocr_text, translation, audio_path, created_at) "
-            "VALUES (?,?,?,?,?,?)",
+            "INSERT INTO english_pages(book_id, page_no, ocr_text, translation, audio_path, kind, text_en, text_ko, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
             (payload.get("book_id"), payload.get("page_no"), payload.get("ocr_text", ""),
-             payload.get("translation", ""), payload.get("audio_path"), utils.now_iso()))
-    # 페이지 1건 = 학습 1세션으로 간주해 게이미피케이션 갱신(간단 규칙)
+             payload.get("translation", ""), payload.get("audio_path"), payload.get("kind", "read"),
+             payload.get("text_en", ""), payload.get("text_ko", ""), utils.now_iso()))
+        pid = cur.lastrowid
     _bump_gamification(payload.get("profile_id"))
-    return {"id": cur.lastrowid}
+    return {"id": pid}
+
+
+@router.get("/describe")
+def describe(page_id: int, level: int = 3):
+    """그림 보고 말하기: (페이지×단계) AI 설명. 캐시 있으면 재생성 없이 반환, 없으면 LLM 생성 후 저장."""
+    row = db.query_one("SELECT * FROM english_pages WHERE id=?", (page_id,))
+    if not row:
+        raise HTTPException(404, "page not found")
+    level = max(1, min(5, int(level)))
+    cached = db.query_one("SELECT * FROM english_phrase_cache WHERE page_id=? AND level=?", (page_id, level))
+    if cached and cached["text_en"]:
+        return {"cached": True, "level": level, "text_en": cached["text_en"],
+                "text_ko": cached["text_ko"], "audio_path": cached["audio_path"]}
+    base = (row["ocr_text"] or row["text_en"] or f"picture page {row['page_no']}")
+    r = llm.describe_picture(base, level)
+    if not r.get("ok"):
+        return {"cached": False, "ok": False, "reason": r.get("reason", "error")}
+    with db.tx() as c:
+        c.execute("INSERT INTO english_phrase_cache(page_id, level, text_en, text_ko, created_at) "
+                  "VALUES (?,?,?,?,?) ON CONFLICT(page_id, level) DO UPDATE SET text_en=excluded.text_en, "
+                  "text_ko=excluded.text_ko",
+                  (page_id, level, r["text_en"], r["text_ko"], utils.now_iso()))
+        c.execute("UPDATE english_pages SET text_en=?, text_ko=? WHERE id=?", (r["text_en"], r["text_ko"], page_id))
+    return {"cached": False, "ok": True, "level": level, "text_en": r["text_en"], "text_ko": r["text_ko"]}
 
 
 @router.get("/pages/{pid}/audio")

@@ -174,7 +174,8 @@ CREATE TABLE IF NOT EXISTS english_series (
 CREATE TABLE IF NOT EXISTS english_books (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     series_id INTEGER,
-    name      TEXT
+    name      TEXT,
+    kind      TEXT DEFAULT 'read'      -- read(따라 읽기) / picture(그림 보고 말하기)
 );
 CREATE TABLE IF NOT EXISTS english_pages (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -184,7 +185,21 @@ CREATE TABLE IF NOT EXISTS english_pages (
     translation TEXT,
     audio_path  TEXT,
     image_path  TEXT,                    -- 페이지 대표 이미지(상대경로)
+    kind        TEXT DEFAULT 'read',     -- read / picture
+    text_en     TEXT,                    -- picture: AI 설명(마지막 생성 단계)
+    text_ko     TEXT,                    -- picture: 번역
     created_at  TEXT
+);
+-- 그림 보고 말하기: (페이지 × 단계) 별 AI 설명 캐시(재생성 없이 재사용)
+CREATE TABLE IF NOT EXISTS english_phrase_cache (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    page_id    INTEGER,
+    level      INTEGER,
+    text_en    TEXT,
+    text_ko    TEXT,
+    audio_path TEXT,
+    created_at TEXT,
+    UNIQUE(page_id, level)
 );
 CREATE TABLE IF NOT EXISTS english_attempts (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -332,6 +347,10 @@ def migrate() -> None:
         _add_column_if_missing(conn, "english_pages", "image_path", "TEXT")
         _add_column_if_missing(conn, "english_vocabulary", "meanings", "TEXT")
         _add_column_if_missing(conn, "english_vocabulary", "en_defs", "TEXT")
+        _add_column_if_missing(conn, "english_books", "kind", "TEXT DEFAULT 'read'")
+        _add_column_if_missing(conn, "english_pages", "kind", "TEXT DEFAULT 'read'")
+        _add_column_if_missing(conn, "english_pages", "text_en", "TEXT")
+        _add_column_if_missing(conn, "english_pages", "text_ko", "TEXT")
         _add_column_if_missing(conn, "diary_parents_entries", "mirror_dirty", "INTEGER DEFAULT 0")
         row = conn.execute("SELECT version FROM schema_version").fetchone()
         if row is None:

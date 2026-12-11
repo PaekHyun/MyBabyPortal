@@ -119,3 +119,26 @@ def lookup(term: str) -> dict:
         return {"ok": True, "source": llm_config()["engine"], "term": term, "entries": entries}
     except Exception as ex:  # noqa: BLE001
         return {"ok": False, "reason": "error", "detail": str(ex)[:200]}
+
+
+def describe_picture(base: str, level: int) -> dict:
+    """그림(또는 짧은 텍스트)에 대한 단계별 영어 설명 + 한국어 번역.
+
+    level 1=아주 간단(한 단어/짧은 구) ~ 5=아주 자세한 설명. {ok,text_en,text_ko}.
+    """
+    base = (base or "").strip()
+    if not base:
+        return {"ok": False, "reason": "empty"}
+    if not is_available():
+        return {"ok": False, "reason": "no_llm"}
+    pretty = {1: "one very short phrase (2-4 words)", 2: "one short sentence",
+              3: "one clear sentence", 4: "two sentences with detail",
+              5: "three or four detailed sentences"}
+    sys = ("You describe a picture for an English learner (child). "
+           "Return ONLY compact JSON: {\"text_en\":\"...\",\"text_ko\":\"...\"}. "
+           f"Target level {level}: {pretty.get(level, pretty[3])}.")
+    try:
+        data = _extract_json(_call(sys, f"picture: {base[:400]}"))
+        return {"ok": True, "text_en": data.get("text_en", ""), "text_ko": data.get("text_ko", "")}
+    except Exception as ex:  # noqa: BLE001
+        return {"ok": False, "reason": "error", "detail": str(ex)[:200]}
