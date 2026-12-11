@@ -5,6 +5,8 @@ OCR/TTS/STT/LLM 실제 연동은 후속 단계(여기서는 저장/조회 골격
 """
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, HTTPException
 
 from .. import config, db, llm, utils
@@ -155,6 +157,33 @@ def _en_dict(word: str) -> list:
         return []
 
 
+@router.get("/vocabulary/{vid}/detail")
+def vocab_detail(vid: int, refresh: int = 0):
+    """단어장 항목의 영영·영한 상세. 없으면 지금 수집해 저장한다(캐시)."""
+    row = db.query_one("SELECT * FROM english_vocabulary WHERE id=?", (vid,))
+    if not row:
+        raise HTTPException(404, "not found")
+    word = row["word"] or ""
+    meanings = json.loads(row["meanings"] or "[]")
+    en_defs = json.loads(row["en_defs"] or "[]")
+    if (not en_defs) or refresh:
+        en = _en_dict(word)          # 영영(dictionaryapi, 보강)
+        if en:
+            en_defs = en
+    if (not meanings) or refresh:
+        r = llm.lookup(word)         # 영한(LLM)
+        if r.get("ok"):
+            for e in r.get("entries", []):
+                meanings.append({"meaning": e.get("meaning_ko", ""),
+                                 "example_en": e.get("example_en", ""),
+                                 "example_ko": e.get("example_ko", ""),
+                                 "pos": e.get("pos", "")})
+    with db.tx() as c:
+        c.execute("UPDATE english_vocabulary SET meanings=?, en_defs=? WHERE id=?",
+                  (json.dumps(meanings, ensure_ascii=False), json.dumps(en_defs, ensure_ascii=False), vid))
+    return {"word": word, "meanings": meanings, "en_defs": en_defs}
+
+
 # ── 단어장(모듈 8 연동은 노트 쪽 append로) ─────────
 @router.get("/vocabulary")
 def list_vocab(profile_id: int | None = None):
@@ -168,10 +197,13 @@ def list_vocab(profile_id: int | None = None):
 @router.post("/vocabulary")
 def add_vocab(payload: dict):
     with db.tx() as c:
-        cur = c.execute("INSERT INTO english_vocabulary(profile_id, word, meaning, page_id, created_at) "
-                        "VALUES (?,?,?,?,?)",
-                        (payload.get("profile_id"), payload.get("word", ""),
-                         payload.get("meaning", ""), payload.get("page_id"), utils.now_iso()))
+        cur = c.execute(
+            "INSERT INTO english_vocabulary(profile_id, word, meaning, meanings, en_defs, page_id, created_at) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (payload.get("profile_id"), payload.get("word", ""), payload.get("meaning", ""),
+             json.dumps(payload.get("meanings") or [], ensure_ascii=False),
+             json.dumps(payload.get("en_defs") or [], ensure_ascii=False),
+             payload.get("page_id"), utils.now_iso()))
     return {"id": cur.lastrowid}
 
 

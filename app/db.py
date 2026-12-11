@@ -199,7 +199,9 @@ CREATE TABLE IF NOT EXISTS english_vocabulary (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     profile_id INTEGER,
     word       TEXT,
-    meaning    TEXT,
+    meaning    TEXT,               -- 대표 뜻(간단)
+    meanings   TEXT,               -- 영한 목록 JSON [{meaning, example_en, example_ko}]
+    en_defs    TEXT,               -- 영영 목록 JSON [{pos, definition, example}]
     page_id    INTEGER,
     created_at TEXT
 );
@@ -328,6 +330,8 @@ def migrate() -> None:
         _add_column_if_missing(conn, "diary_kid_media", "group_id", "TEXT")
         _add_column_if_missing(conn, "diary_parents_entries", "cover_media_id", "INTEGER")
         _add_column_if_missing(conn, "english_pages", "image_path", "TEXT")
+        _add_column_if_missing(conn, "english_vocabulary", "meanings", "TEXT")
+        _add_column_if_missing(conn, "english_vocabulary", "en_defs", "TEXT")
         _add_column_if_missing(conn, "diary_parents_entries", "mirror_dirty", "INTEGER DEFAULT 0")
         row = conn.execute("SELECT version FROM schema_version").fetchone()
         if row is None:

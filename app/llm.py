@@ -44,18 +44,19 @@ def has_korean(text: str) -> bool:
 
 
 def _prompt(term: str) -> tuple[str, str]:
-    """(system, user). 한글이면 한→영, 아니면 영→한(+영영)."""
+    """(system, user). 한글(한→여러 영단어) / 영어(영→한). 사전형 JSON."""
     if has_korean(term):
         sys = ("You are a Korean→English dictionary for children. "
-               "Given a Korean word, return the most common English word(s). "
-               "Reply ONLY compact JSON: {\"entries\":[{\"pos\":\"noun\",\"term_en\":\"apple\","
-               "\"meaning_ko\":\"사과\",\"definition_en\":\"a round fruit\",\"example_en\":\"I ate an apple.\","
-               "\"example_ko\":\"나는 사과를 먹었다.\"}]}")
+               "Given a Korean word, list up to 4 most common English words that express it. "
+               "Reply ONLY compact JSON: {\"entries\":[{\"pos\":\"verb\",\"term_en\":\"ask\","
+               "\"meaning_ko\":\"묻다, 요청하다\",\"definition_en\":\"say something in order to obtain an answer\","
+               "\"example_en\":\"She asked me a question.\",\"example_ko\":\"그녀가 내게 질문을 했다.\"}]} "
+               "If the Korean is a verb (e.g. -하다), include the base English verbs (ask, require, ...).")
     else:
         sys = ("You are an English→Korean dictionary for children. "
-               "Given an English word, return Korean meanings and a short English definition. "
-               "Reply ONLY compact JSON: {\"entries\":[{\"pos\":\"noun\",\"meaning_ko\":\"사과\","
-               "\"definition_en\":\"a round fruit\",\"example_en\":\"I ate an apple.\",\"example_ko\":\"나는 사과를 먹었다.\"}]}")
+               "Given an English word, reply ONLY compact JSON: {\"entries\":[{\"pos\":\"noun\","
+               "\"meaning_ko\":\"뜻\",\"definition_en\":\"short definition\","
+               "\"example_en\":\"I ate an apple.\",\"example_ko\":\"나는 사과를 먹었다.\"}]}")
     return sys, f"word: {term}"
 
 

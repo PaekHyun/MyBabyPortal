@@ -829,16 +829,32 @@ async function enManage() {
 }
 
 // ── 학습 서브탭 ──
-let ENMODE = "picture";   // picture(그림 보고 말하기) / read(따라 읽기)
-let ENPLAYERS = {};        // 시리즈 접힘 상태
+let ENMODE = "picture";   // picture(그림 보고 말하기) / read(따라 읽기) / vocab(단어장)
+let ENPLAYERS = {};       // 시리즈(책) 트리 펼침 상태
+let ENVOPEN = {};         // 단어장 A/B/C 트리 펼침 상태(기본 접힘)
+let ENVSEL = null;        // 선택한 단어장 항목 id
+let ENVBLIND = true;      // 단어 학습: 뜻 가리기
 async function enLearn() {
   const st = await api("/settings").catch(() => ({}));
+  const body = $("#enBody");
+  body.innerHTML = `<div class="row" style="margin-bottom:12px" id="enModeTabs"></div><div id="enModeBody"></div>`;
+  const mt = $("#enModeTabs");
+  for (const [k, label] of [["picture", "🖼 그림 보고 말하기"], ["read", "📖 따라 읽기"], ["vocab", "📓 단어장"]]) {
+    const b = el(`<button class="${k === ENMODE ? "active" : ""}">${label}</button>`);
+    b.onclick = () => { ENMODE = k; enLearn(); };
+    mt.appendChild(b);
+  }
+  if (ENMODE === "vocab") return await enVocab(st);
+  return await enPages(st);
+}
+
+// ── 모드 A/B: 그림 보고 말하기 / 따라 읽기 ──
+async function enPages(st) {
   const series = await api("/english/series");
   const books = await api("/english/books");
   const pages = await api("/english/pages");
-  const vocab = await api("/english/vocabulary");
   const gam = await api("/english/gamification");
-  const body = $("#enBody");
+  const body = $("#enModeBody");
   const list = pages.pages;
   const speakingOn = !!st.speaking_available;
   if (!list.length) {
@@ -848,7 +864,6 @@ async function enLearn() {
   if (ENPAGE == null || ENPAGE >= list.length) ENPAGE = 0;
   const p = list[ENPAGE];
   const bookName = (books.books.find((b) => b.id === p.book_id) || {}).name || "(책)";
-  // 오른쪽 트리: 시리즈 > 책 (+ 페이지 목록)
   const tree = series.series.map((s) => {
     const bs = books.books.filter((b) => b.series_id === s.id);
     const open = ENPLAYERS[s.id] !== false;
@@ -856,7 +871,6 @@ async function enLearn() {
       (open ? bs.map((b) => `<div style="margin-left:10px"><button class="ghost" data-book="${b.id}" style="padding:1px 4px">📕 ${esc(b.name)}</button></div>`).join("") : "") + `</div>`;
   }).join("");
   body.innerHTML = `
-    <div class="row" style="margin-bottom:8px" id="enModeTabs"></div>
     <div class="grid" style="grid-template-columns:1fr 240px;gap:12px">
       <div>
         <div class="card" style="margin-bottom:12px">
@@ -877,25 +891,11 @@ async function enLearn() {
           <div class="muted" style="margin-top:4px">${speakingOn ? "녹음 후 문법·발음 결과가 표시됩니다." : "설정→영어에서 Azure 발음 API 키를 넣으면 녹음 활성화."}</div>
           <div id="enResult" style="margin-top:8px"></div>
         </div>
-        <div class="card"><h3>📖 단어 사전 · 단어장</h3>
-          <div class="row"><input class="grow" id="enDictQ" placeholder="한글 또는 영어 단어 (예: 사과 / apple)"><button class="primary" id="enDictGo">검색</button></div>
-          <div id="enDictRes" style="margin-top:8px"></div>
-          <hr style="border:0;border-top:1px dashed var(--line);margin:12px 0">
-          <div class="muted">저장한 단어</div>
-          <ul>${vocab.vocabulary.map((w) => `<li><b>${esc(w.word)}</b> — ${esc(w.meaning || "")}</li>`).join("") || "<li class='muted'>없음</li>"}</ul></div>
-        <div class="card" style="margin-top:12px"><h3>게이미피케이션</h3>
+        <div class="card"><h3>게이미피케이션</h3>
           <div>${gam.all.map((g) => `<span class="tag">프로필 ${g.profile_id} · Lv.${g.level} · ${g.points}pt</span>`).join(" ") || "<span class='muted'>기록 없음</span>"}</div></div>
       </div>
       <div class="card"><h3>📚 시리즈 / 책</h3>${tree}</div>
     </div>`;
-  // 모드 탭
-  const mt = $("#enModeTabs");
-  for (const [k, label] of [["picture", "🖼 그림 보고 말하기"], ["read", "📖 따라 읽기"]]) {
-    const b = el(`<button class="${k === ENMODE ? "active" : ""}">${label}</button>`);
-    b.onclick = () => { ENMODE = k; enLearn(); };
-    mt.appendChild(b);
-  }
-  // 단계(모드별)
   const stage = $("#enStage");
   const img = p.image_path ? `<img class="thumb" style="max-width:100%;max-height:320px" src="${API}/english/pages/${p.id}/image">` : "";
   if (ENMODE === "picture") {
@@ -904,7 +904,6 @@ async function enLearn() {
     stage.innerHTML = img + `<div class="kid-cover" style="font-size:20px;line-height:1.7">${nl2br(p.ocr_text || "(빈 페이지)")}</div>` +
       `<div class="muted" style="margin-top:4px">${nl2br(p.translation || "")}</div>`;
   }
-  // 트리 접기/페이지 선택
   body.querySelectorAll("[data-src]").forEach((b) => b.onclick = () => { const id = b.dataset.src; ENPLAYERS[id] = ENPLAYERS[id] === false ? true : false; enLearn(); });
   body.querySelectorAll("[data-book]").forEach((b) => b.onclick = () => {
     const bid = b.dataset.book;
@@ -919,27 +918,99 @@ async function enLearn() {
       ? `<div class="muted">🎙 녹음 → STT → 등급(문법+발음) + 상위 단계 문장 + 다시 듣기 (다음 단계에서 연결)</div>`
       : `<div class="muted">🎙 녹음 → 정확도 + 발음 점수 (다음 단계에서 연결)</div>`;
   };
-  $("#enDictGo").onclick = async () => {
+}
+
+// ── 모드 C: 단어장 — 검색·저장·A/B/C 트리·단어 학습 ──
+async function enVocab(st) {
+  const vocab = await api("/english/vocabulary");
+  const body = $("#enModeBody");
+  const words = vocab.vocabulary || [];
+  const groups = {};
+  for (const w of words) {
+    const ch = ((w.word || "?").trim().charAt(0) || "?").toUpperCase();
+    (groups[ch] = groups[ch] || []).push(w);
+  }
+  const keys = Object.keys(groups).sort();
+  const tree = keys.map((k) => {
+    const open = ENVOPEN[k] === true;   // 기본 접힘
+    return `<div style="margin-top:4px"><button class="ghost" data-vgrp="${k}" style="padding:2px 4px">${open ? "▾" : "▸"} ${esc(k)} <span class="muted">(${groups[k].length})</span></button>` +
+      (open ? groups[k].slice().sort((a, b) => (a.word || "").localeCompare(b.word || "")).map((w) => `<div style="margin-left:12px"><button class="ghost" data-vocab="${w.id}" style="padding:1px 4px;${ENVSEL === w.id ? "color:var(--accent)" : ""}">${esc(w.word)}</button></div>`).join("") : "") + `</div>`;
+  }).join("") || "<div class='muted'>저장한 단어가 없습니다.</div>";
+  body.innerHTML = `
+    <div class="grid" style="grid-template-columns:1fr 240px;gap:12px">
+      <div>
+        <div class="card"><h3>📖 단어 사전</h3>
+          <div class="row"><input class="grow" id="enDictQ" placeholder="한글 또는 영어 (예: 요구하다 / require)"><button class="primary" id="enDictGo">검색</button></div>
+          <div id="enDictRes" style="margin-top:8px"></div>
+        </div>
+        <div class="card" style="margin-top:12px" id="enStudy"></div>
+      </div>
+      <div class="card"><h3>📓 단어장</h3>${tree}</div>
+    </div>`;
+  body.querySelectorAll("[data-vgrp]").forEach((b) => b.onclick = () => { const k = b.dataset.vgrp; ENVOPEN[k] = ENVOPEN[k] !== true; enLearn(); });
+  body.querySelectorAll("[data-vocab]").forEach((b) => b.onclick = () => { ENVSEL = parseInt(b.dataset.vocab, 10); enLearn(); });
+  $("#enDictQ").onkeydown = (ev) => { if (ev.key === "Enter") dictSearch(); };
+  $("#enDictGo").onclick = () => dictSearch();
+  await renderStudy(words.find((w) => w.id === ENVSEL));
+
+  async function dictSearch() {
     const q = $("#enDictQ").value.trim(); if (!q) return;
     $("#enDictRes").innerHTML = `<div class="muted">검색 중…</div>`;
     try {
       const d = await api(`/english/dict?q=${encodeURIComponent(q)}`);
       if (!d.entries.length && !d.en_defs.length) {
-        $("#enDictRes").innerHTML = `<div class="muted">결과 없음${d.llm_reason === "no_llm" ? " — 설정→영어에서 LLM 키를 넣으세요" : ""}</div>`; return;
+        $("#enDictRes").innerHTML = `<div class="muted">결과 없음${d.llm_reason === "no_llm" ? " — 설정→영어에서 LLM 키를 넣으세요" : ""}</div>`;
+        return;
       }
-      $("#enDictRes").innerHTML = d.entries.map((en) => `
-        <div class="card" style="margin:6px 0"><div class="row"><b>${esc(en.term_en || q)}</b> <span class="tag">${esc(en.pos || "")}</span>
-          <button class="ghost" data-save="${esc(en.term_en || q)}" data-mean="${esc(en.meaning_ko || "")}">＋ 담기</button></div>
+      const fromKorean = !!(d.entries[0] && d.entries[0].term_en);
+      const rows = d.entries.map((en) => {
+        const w = en.term_en || q;
+        return `<div class="card" style="margin:6px 0">
+          <div class="row"><b>${esc(w)}</b> <span class="tag">${esc(en.pos || "")}</span>
+            <button class="ghost" data-savew="${esc(w)}" style="margin-left:auto">＋ 저장</button></div>
           <div>${esc(en.meaning_ko || "")}</div>
-          ${en.definition_en ? `<div class="muted">${esc(en.definition_en)}</div>` : ""}
-          ${en.example_en ? `<div class="muted" style="margin-top:2px">e.g. ${esc(en.example_en)}${en.example_ko ? " — " + esc(en.example_ko) : ""}</div>` : ""}</div>`).join("") +
-        (d.en_defs.length ? `<div class="card" style="margin:6px 0"><div class="muted">영영 (dictionaryapi.dev)</div>${d.en_defs.map((x) => `<div><span class="tag">${esc(x.pos)}</span> ${esc(x.definition)}</div>`).join("")}</div>` : "");
-      $("#enDictRes").querySelectorAll("[data-save]").forEach((b) => b.onclick = async () => {
-        await post("/english/vocabulary", { word: b.dataset.save, meaning: b.dataset.mean, page_id: p.id });
+          ${en.example_en ? `<div class="muted" style="margin-top:2px">e.g. ${esc(en.example_en)}${en.example_ko ? " — " + esc(en.example_ko) : ""}</div>` : ""}</div>`;
+      }).join("");
+      const edef = d.en_defs.length ? `<div class="card" style="margin:6px 0"><div class="muted">영영 (dictionaryapi.dev)</div>${d.en_defs.map((x) => `<div><span class="tag">${esc(x.pos)}</span> ${esc(x.definition)}</div>`).join("")}</div>` : "";
+      $("#enDictRes").innerHTML = rows + edef;
+      $("#enDictRes").querySelectorAll("[data-savew]").forEach((b) => b.onclick = async () => {
+        const w = b.dataset.savew;
+        let meanings, endefs;
+        if (fromKorean) {
+          const e = d.entries.find((x) => (x.term_en || "") === w) || d.entries[0];
+          meanings = [{ meaning: e.meaning_ko || "", example_en: e.example_en || "", example_ko: e.example_ko || "", pos: e.pos || "" }];
+          endefs = [];   // 영영은 저장 후 detail 로 채움(dictionaryapi)
+        } else {
+          meanings = d.entries.map((e) => ({ meaning: e.meaning_ko || "", example_en: e.example_en || "", example_ko: e.example_ko || "", pos: e.pos || "" }));
+          endefs = d.en_defs || [];
+        }
+        const r = await post("/english/vocabulary", { word: w, meaning: (meanings[0] || {}).meaning || "", meanings, en_defs: endefs });
+        try { await api(`/english/vocabulary/${r.id}/detail`); } catch (e) {}
+        ENVSEL = r.id;
         enLearn();
       });
     } catch (e) { $("#enDictRes").innerHTML = `<div class="muted">검색 실패</div>`; }
-  };
+  }
+
+  async function renderStudy(w) {
+    const box = $("#enStudy");
+    if (!w) { box.innerHTML = `<div class="muted">오른쪽 단어장에서 단어를 선택하세요.</div>`; return; }
+    let det;
+    try { det = await api(`/english/vocabulary/${w.id}/detail`); } catch (e) { det = { word: w.word, meanings: [], en_defs: [] }; }
+    box.innerHTML = `<div class="row" style="justify-content:space-between">
+        <h3 style="margin:0">📝 단어 학습</h3>
+        <button class="ghost" id="enVPlay">🔊 재생</button></div>
+      <div style="font-size:24px;margin:8px 0">${esc(det.word)}</div>
+      <label class="tag"><input type="checkbox" id="enVBlind" style="width:auto" ${ENVBLIND ? "checked" : ""}> 뜻 가리기</label>
+      <div id="enVBody" class="${ENVBLIND ? "blind" : ""}" style="margin-top:8px">
+        <div class="muted">영영</div>
+        <ol>${(det.en_defs || []).map((x) => `<li>${x.pos ? `<span class="tag">${esc(x.pos)}</span> ` : ""}${esc(x.definition || "")}${x.example ? `<div class="muted">${esc(x.example)}</div>` : ""}</li>`).join("") || "<li class='muted'>없음</li>"}</ol>
+        <div class="muted">영한</div>
+        <ol>${(det.meanings || []).map((x) => `<li>${esc(x.meaning || "")}${x.example_en ? `<div class="muted">${esc(x.example_en)}${x.example_ko ? " — " + esc(x.example_ko) : ""}</div>` : ""}</li>`).join("") || "<li class='muted'>없음</li>"}</ol>
+      </div>`;
+    $("#enVPlay").onclick = () => { try { const u = new SpeechSynthesisUtterance(det.word); u.lang = "en-US"; speechSynthesis.speak(u); } catch (e) {} };
+    $("#enVBlind").onchange = (ev) => { ENVBLIND = ev.target.checked; $("#enVBody").classList.toggle("blind", ENVBLIND); };
+  }
 }
 
 // ── 모듈 7: 게시판 ──────────────────────────────

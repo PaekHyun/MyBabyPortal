@@ -101,6 +101,9 @@
   .ambient{position:fixed;inset:0;background:#15171b;z-index:50;display:none;align-items:center;justify-content:center}
   .ambient img{max-width:100%;max-height:100%}
   .ambient .dday{position:fixed;right:20px;bottom:18px;color:#fff;font-size:15px;opacity:.9}
+
+  .blind{filter:blur(6px);user-select:none;transition:filter .15s}
+  .blind:hover{filter:blur(3px)}
 </style>
 </head>
 <body>
@@ -112,6 +115,6 @@
 
 <div class="ambient" id="ambient"><img id="ambientImg" alt="" /><div class="dday" id="ambientDday"></div></div>
 
-<script src="/static/app.js?v=41"></script>
+<script src="/static/app.js?v=42"></script>
 </body>
 </html>
