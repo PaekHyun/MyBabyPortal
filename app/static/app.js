@@ -834,6 +834,8 @@ let ENPLAYERS = {};       // 시리즈(책) 트리 펼침 상태
 let ENVOPEN = {};         // 단어장 A/B/C 트리 펼침 상태(기본 접힘)
 let ENVSEL = null;        // 선택한 단어장 항목 id
 let ENVBLIND = true;      // 단어 학습: 뜻 가리기
+let ENLEVEL = 3;          // 그림 보고 말하기 설명 단계(1 간단 ~ 5 자세히)
+const LEVEL_HINT = { 1: "아주 간단히 말해요", 2: "간단히 말해요", 3: "보통으로 말해요", 4: "자세히 말해요", 5: "아주 자세히 말해요" };
 async function enLearn() {
   const st = await api("/settings").catch(() => ({}));
   const body = $("#enBody");
@@ -881,11 +883,16 @@ async function enPages(st) {
           </div>
           <div id="enStage" style="margin-top:10px"></div>
           <div class="row" style="margin-top:10px">
-            <button class="ghost" id="enPlayBtn">🔊 읽어주기</button>
+            <button class="ghost" id="enPlayBtn">🔊 AI가 읽어주기</button>
             <span class="muted">속도</span>
             <select id="enRate" style="width:90px">
               <option value="0.5">0.5×</option><option value="0.75">0.75×</option>
               <option value="1" selected>1.0×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select>
+            ${ENMODE === "picture" ? `<span class="muted">단계</span>
+              <select id="enLevel" style="width:96px">${[1, 2, 3, 4, 5].map((l) => `<option value="${l}" ${ENLEVEL === l ? "selected" : ""}>${l}단계</option>`).join("")}</select>
+              <span class="muted">${LEVEL_HINT[ENLEVEL]}</span>` : ""}
+          </div>
+          <div class="row" style="margin-top:8px">
             <button class="primary" id="enRecBtn" ${speakingOn ? "" : "disabled"}>🎙 녹음 시작</button>
           </div>
           <div class="muted" style="margin-top:4px">${speakingOn ? "녹음 후 문법·발음 결과가 표시됩니다." : "설정→영어에서 Azure 발음 API 키를 넣으면 녹음 활성화."}</div>
@@ -912,7 +919,12 @@ async function enPages(st) {
   });
   $("#enPrev").onclick = () => { ENPAGE--; enLearn(); };
   $("#enNext").onclick = () => { ENPAGE++; enLearn(); };
-  $("#enPlayBtn").onclick = () => { const a = new Audio(`${API}/english/pages/${p.id}/audio?rate=${$("#enRate").value}`); a.play().catch(() => {}); };
+$("#enPlayBtn").onclick = () => {
+    const rate = parseFloat($("#enRate").value) || 1;
+    const a = new Audio(`${API}/english/pages/${p.id}/audio?rate=${rate}&level=${ENLEVEL}`);
+    a.play().catch(() => speakText(p.ocr_text || "", rate));
+  };
+  if ($("#enLevel")) $("#enLevel").onchange = (ev) => { ENLEVEL = parseInt(ev.target.value, 10); enLearn(); };
   $("#enRecBtn").onclick = () => {
     $("#enResult").innerHTML = ENMODE === "picture"
       ? `<div class="muted">🎙 녹음 → STT → 등급(문법+발음) + 상위 단계 문장 + 다시 듣기 (다음 단계에서 연결)</div>`
@@ -1022,6 +1034,17 @@ const fmtTime = (iso) => (iso || "").replace("T", " ").slice(0, 16);
 let _cfg = { pa_line_height: 1.6, bd_line_height: 1.6 };
 async function loadCfg() { try { const s = await api("/settings"); _cfg = { ..._cfg, ...s }; } catch (e) {} }
 const lhOf = (v) => (v || 1.6).toString().replace(/[^0-9.]/g, "") || "1.6";
+// 브라우저 TTS 폴백 — 서버 TTS 음성이 없을 때도 읽어준다(AI가 읽어주기).
+function speakText(text, rate) {
+  try {
+    const s = (text || "").replace(/\s+/g, " ").trim();
+    if (!s || !window.speechSynthesis) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(s);
+    u.lang = "en-US"; u.rate = rate || 1;
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
 
 async function viewBoard() {
   const d = await api("/board/posts");
