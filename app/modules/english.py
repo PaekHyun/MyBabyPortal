@@ -6,11 +6,12 @@ OCR/TTS/STT/LLM 실제 연동은 후속 단계(여기서는 저장/조회 골격
 from __future__ import annotations
 
 import json
+import os
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from .. import config, db, llm, utils
+from .. import config, db, llm, ocr, utils
 
 router = APIRouter(prefix="/api/v1/english", tags=["english"])
 
@@ -79,6 +80,28 @@ def create_book(payload: dict):
         return {"id": cur.lastrowid}
 
 
+def _tts_edge_sync(text: str, out_path: str, voice: str = "en-US-AriaNeural", rate: str = "+0%") -> bool:
+    """서버 TTS(edge-tts, mp3). 미설치/실패 시 False → 프론트가 브라우저 TTS 로 대체."""
+    t = (text or "").strip()
+    if not t:
+        return False
+    try:
+        import asyncio
+        import edge_tts
+
+        async def _run():
+            await edge_tts.Communicate(t, voice, rate=rate).save(out_path)
+
+        asyncio.run(_run())
+        return os.path.getsize(out_path) > 1000
+    except Exception:  # noqa: BLE001
+        try:
+            os.remove(out_path)
+        except OSError:
+            pass
+        return False
+
+
 @router.post("/books/{book_id}/images")
 async def upload_book_images(book_id: int, files: list[UploadFile] = File(...), describe: bool = False):
     """책에 그림 여러 장을 업로드 → 페이지로 추가. **파일명 순서대로** page_no 부여.
@@ -108,10 +131,9 @@ async def upload_book_images(book_id: int, files: list[UploadFile] = File(...), 
                 "VALUES (?,?,?,?,?,?)",
                 (book_id, n, utils.safe_name(fname), meta["rel_path"], kind, utils.now_iso()))
             saved.append({"id": cur.lastrowid, "page_no": n, "orig_name": utils.safe_name(fname)})
-    if describe:
-        for s in saved:
-            _gen_levels(s["id"])
-    return {"ok": True, "added": len(saved), "pages": saved, "described": bool(describe)}
+    for s in saved:
+        s.update(_process_page(s["id"], kind=kind, describe=describe))
+    return {"ok": True, "added": len(saved), "pages": saved, "described": bool(describe), "kind": kind}
 
 
 @router.get("/pages")
@@ -173,6 +195,41 @@ def describe_all(pid: int):
     return {"ok": True, "levels": out, "done": ok}
 
 
+def _process_page(pid: int, kind: str = "read", describe: bool = False) -> dict:
+    """페이지 후처리.
+
+    - read(따라 읽기): OCR(영어 추출) → LLM 번역(영→한) → TTS 서버 생성(있으면).
+    - picture(그림): describe=true 면 1~5단계 AI 설명 생성.
+    """
+    row = db.query_one("SELECT * FROM english_pages WHERE id=?", (pid,))
+    if not row:
+        return {"id": pid, "ok": False}
+    out: dict = {"id": pid}
+    if kind == "read":
+        img = row["image_path"]
+        en = row["ocr_text"] or ""
+        if img and not en:
+            try:
+                en = ocr.ocr_image(str(utils.abs_path(img))) or ""
+            except Exception:  # noqa: BLE001
+                en = ""
+        ko = row["translation"] or (llm.translate_en_to_ko(en) if en else "")
+        with db.tx() as c:
+            c.execute("UPDATE english_pages SET ocr_text=?, text_en=?, translation=? WHERE id=?", (en, en, ko, pid))
+        out.update({"ocr_text": en, "translation": ko})
+        if en and not row["audio_path"]:
+            meta = utils.save_upload("english-tts", f"p{pid}.mp3", b"", str(pid))
+            ap = str(utils.abs_path(meta["rel_path"]))
+            if _tts_edge_sync(en, ap):
+                with db.tx() as c:
+                    c.execute("UPDATE english_pages SET audio_path=? WHERE id=?", (meta["rel_path"], pid))
+                out["audio"] = True
+    elif describe:
+        _gen_levels(pid)
+        out["described"] = True
+    return out
+
+
 @router.get("/describe")
 def describe(page_id: int, level: int = 3):
     """그림 보고 말하기: (페이지×단계) AI 설명. 캐시 있으면 재생성 없이 반환, 없으면 LLM 생성 후 저장."""
@@ -219,6 +276,15 @@ def get_page_image(pid: int):
         return utils.file_response(row["image_path"])
     except FileNotFoundError:
         raise HTTPException(404, "file missing")
+
+
+@router.post("/pages/{pid}/process")
+def process_page(pid: int):
+    """페이지 수동 재처리 — read: OCR→번역→TTS / picture: 1~5단계 설명."""
+    row = db.query_one("SELECT kind FROM english_pages WHERE id=?", (pid,))
+    if not row:
+        raise HTTPException(404, "page not found")
+    return {"ok": True, "result": _process_page(pid, kind=row["kind"] or "read", describe=(row["kind"] == "picture"))}
 
 
 @router.delete("/pages/{pid}")

@@ -150,3 +150,16 @@ def describe_picture(base: str, level: int) -> dict:
         return {"ok": True, "text_en": data.get("text_en", ""), "text_ko": data.get("text_ko", "")}
     except Exception as ex:  # noqa: BLE001
         return {"ok": False, "reason": "error", "detail": str(ex)[:200]}
+
+
+def translate_en_to_ko(text: str) -> str:
+    """영어 → 한국어 번역(영어Learner 책 문장). LLM 없으면 빈 문자열."""
+    t = (text or "").strip()
+    if not t or not is_available():
+        return ""
+    sys = ("You translate English children's book text into natural Korean. "
+           "Return ONLY the Korean translation. No notes, no English, no quoting.")
+    try:
+        return (_call(sys, t) or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""

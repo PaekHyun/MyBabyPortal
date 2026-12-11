@@ -856,21 +856,24 @@ async function enManage() {
         <select id="enPBook" style="width:200px">${bks.map((x) => `<option value="${x.id}" ${x.id === bid ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
         <input type="file" id="enPFiles" accept="image/*" multiple>
         <button class="primary" id="enPAdd">${isPic ? "+ 그림 추가" : "+ 페이지(그림) 추가"}</button>
-        ${isPic ? `<label class="tag"><input type="checkbox" id="enPDesc" style="width:auto" checked> AI로 단계별 미리 읽어주기</label>` : ""}</div>
-      <div class="muted" style="margin-top:4px">여러 장 선택 시 <b>파일명 순서</b>대로 추가됩니다.${isPic ? " 체크하면 업로드 직후 <b>1~5단계 AI 설명</b>을 만들어 저장합니다." : " (영어 텍스트·번역은 OCR/번역 단계에서 채웁니다)"}</div>
+        ${isPic ? `<label class="tag"><input type="checkbox" id="enPDesc" style="width:auto" checked> AI로 단계별 미리 읽어주기</label>` : `<label class="tag"><input type="checkbox" id="enPOcr" style="width:auto" checked> OCR → 번역 → TTS 자동</label>`}</div>
+      <div class="muted" style="margin-top:4px">여러 장 선택 시 <b>파일명 순서</b>대로 추가됩니다.${isPic ? " 체크하면 업로드 직후 <b>1~5단계 AI 설명</b>을 만들어 저장합니다." : " 체크하면 업로드 직후 <b>OCR(영어 추출) → 번역 → TTS</b>를 자동 실행합니다."}</div>
       <div id="enPStatus" class="muted" style="margin-top:4px"></div>
       <div style="margin-top:8px">${pgs.map((pg) => `<div class="row" style="align-items:center;padding:2px 0">
         <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:44px;height:44px;object-fit:cover;border-radius:6px" onerror="this.style.visibility='hidden'">
-        <span>${esc(pg.orig_name || pg.text_en || pg.ocr_text || ("페이지 " + pg.page_no))}</span></div>`).join("") || "<div class='muted'>페이지 없음</div>"}</div>`;
+        <span>${esc(pg.orig_name || pg.text_en || pg.ocr_text || ("페이지 " + pg.page_no))}</span>
+        ${!isPic ? `<span class="muted" style="margin-left:6px">${pg.ocr_text ? esc(pg.ocr_text.slice(0, 40)) : "(텍스트 없음)"}</span>` : ""}</div>`).join("") || "<div class='muted'>페이지 없음</div>"}</div>`;
     $("#enPBook").onchange = (ev) => renderBookPages(parseInt(ev.target.value, 10));
     box.querySelectorAll(".thumb").forEach((im) => im.onclick = () => lightbox(im.dataset.src));
     $("#enPAdd").onclick = async () => {
       const f = $("#enPFiles").files; if (!f || !f.length) { alert("그림을 선택하세요"); return; }
       const desc = isPic && $("#enPDesc") && $("#enPDesc").checked;
+      const useOcr = !isPic && $("#enPOcr") && $("#enPOcr").checked;
       const st2 = $("#enPStatus");
-      st2.textContent = desc ? "업로드 + AI 단계 생성 중… (잠시 걸립니다)" : "업로드 중…";
+      st2.textContent = (isPic && desc) ? "업로드 + AI 단계 생성 중… (잠시 걸립니다)"
+        : (!isPic && useOcr) ? "업로드 + OCR · 번역 · TTS 중… (잠시 걸립니다)" : "업로드 중…";
       await upload(`/english/books/${bid}/images?describe=${desc ? "true" : "false"}`, f);
-      st2.textContent = desc ? "업로드 · AI 단계 생성 완료" : "업로드 완료";
+      st2.textContent = "완료";
       renderBookPages(bid); renderTree();
     };
   }
@@ -904,9 +907,9 @@ async function enManage() {
       }
     }
     box.innerHTML = `<h3>🗂 시리즈 / 책 / 페이지</h3>${rows.join("") || "<div class='muted'>자료가 없습니다.</div>"}
-      ${isPic ? `<div class="row" style="margin-top:8px">
-        <button class="primary" id="enTreeAI" ${selPage ? "" : "disabled"}>🔊 AI로 읽어주기 (1~5단계)</button>
-        <span class="muted" id="enTreeMsg">${selPage ? "선택한 페이지의 1~5단계를 만들어 저장합니다." : "아래에서 페이지를 먼저 선택하세요."}</span></div>` : ""}`;
+      <div class="row" style="margin-top:8px">
+        <button class="primary" id="enTreeAI" ${selPage ? "" : "disabled"}>${isPic ? "🔊 AI로 읽어주기 (1~5단계)" : "⚙ 선택 페이지 재처리 (OCR·번역·TTS)"}</button>
+        <span class="muted" id="enTreeMsg">${selPage ? (isPic ? "선택한 페이지의 1~5단계를 만들어 저장합니다." : "선택한 페이지를 OCR → 번역 → TTS 로 처리합니다.") : "아래에서 페이지를 먼저 선택하세요."}</span></div>`;
     box.querySelectorAll(".thumb").forEach((im) => im.onclick = () => lightbox(im.dataset.src));
     box.querySelectorAll("[data-mts]").forEach((x) => x.onclick = () => { const k = "s" + x.dataset.mts; ENMTREE[k] = ENMTREE[k] !== true; renderTree(); });
     box.querySelectorAll("[data-mtb]").forEach((x) => x.onclick = () => { const k = "b" + x.dataset.mtb; ENMTREE[k] = ENMTREE[k] !== true; renderTree(); });
@@ -931,10 +934,12 @@ async function enManage() {
     if (aiBtn) aiBtn.onclick = async () => {
       if (!selPage) return;
       const msg = box.querySelector("#enTreeMsg");
-      aiBtn.disabled = true; msg.textContent = "AI가 1~5단계를 만드는 중… (순차 처리)";
+      aiBtn.disabled = true;
+      msg.textContent = isPic ? "AI가 1~5단계를 만드는 중… (순차 처리)" : "OCR · 번역 · TTS 처리 중…";
       try {
-        const r = await api(`/english/pages/${selPage}/describe-all`, { method: "POST" });
-        msg.textContent = `완료: ${r.done}/5단계 저장됨`;
+        const url = isPic ? `/english/pages/${selPage}/describe-all` : `/english/pages/${selPage}/process`;
+        const r = await api(url, { method: "POST" });
+        msg.textContent = isPic ? `완료: ${r.done}/5단계 저장됨` : "완료: OCR·번역·TTS 처리됨";
       } catch (e) { msg.textContent = "실패: " + (e.message || ""); }
       aiBtn.disabled = false;
     };
