@@ -114,9 +114,7 @@ def get_settings():
             "llm_base_url": llm.llm_config()["base_url"],
             "llm_model": llm.llm_config()["model"],
             "llm_available": llm.is_available(),
-            "ocr_engine": ocr.engine_mode(),
-            "ocr_paddle": _has("paddleocr"),
-            "ocr_tesseract": bool(ocr._tesseract_cmd())}
+            "ocr_paddle": _has("paddleocr")}
 
 
 @router.put("")
@@ -152,12 +150,6 @@ def update_settings(payload: dict):
             changed[key] = v
 
     # 영어 — LLM(사전·번역) 엔진·키
-    if "ocr_engine" in payload:
-        oe = str(payload["ocr_engine"] or "auto").lower()
-        if oe not in ("auto", "paddle", "tesseract"):
-            raise HTTPException(400, "지원하지 않는 OCR 엔진입니다")
-        _set("ocr_engine", oe)
-        changed["ocr_engine"] = oe
     if "english_llm_engine" in payload:
         eng = str(payload["english_llm_engine"] or "none").lower()
         if eng not in ("none", "groq", "openai", "gemini", "ollama"):

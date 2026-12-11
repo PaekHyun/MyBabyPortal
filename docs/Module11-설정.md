@@ -49,7 +49,7 @@
 ## 7. 구현 현황 (2026-12-11 · MyBabyPortal)
 - **동작**: 설정 탭(코드 없이 진입), 캘린더 동기화 주기, 게시판 글쓴이 이름·줄간격, 부모 일기 줄간격
 - **영어 탭(동작)**:
-  - **OCR 엔진**(auto/paddle/tesseract) — 따라 읽기 OCR. GPU/CPU는 설치 시 선택
+  - (OCR은 PaddleOCR 전용 — 설정 항목 아님. GPU/CPU는 설치 시 선택)
 
   - **LLM 엔진·키**(groq/gemini/openai/ollama), base_url·model — 사전·번역·그림설명에 사용
   - **발음평가(Azure Speech Pronunciation)**: 리전·키 입력. **키가 없으면 말하기 평가 체크박스 비활성**(백엔드도 400 거부)

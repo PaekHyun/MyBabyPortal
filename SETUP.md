@@ -241,21 +241,13 @@ python -c "import cv2; print('cv2', cv2.__version__)"
 자료관리(**🗂 자료관리 → 📖 따라 읽기**)에서 책 사진을 올리면 **OCR → 번역 → TTS** 를 자동 실행합니다.
 (그림 보고 말하기는 그림만 + 단계별 AI 설명 사용)
 
-### 12.1 OCR (사진 → 영어 텍스트)
-엔진 두 가지 — **설정(⚙️ → 영어 → OCR)** 에서 선택:
-| 엔진 | 설치 | 비고 |
-|---|---|---|
-| **자동(기본)** | Paddle(있으면) → Tesseract | 둘 다 없으면 오류 |
-| **Tesseract** | `winget install --id UB-Mannheim.TesseractOCR` + `pip install pytesseract` | **CPU 전용** |
-| **PaddleOCR** | 아래 참고 | 정확도↑, 다국어 |
-
-**GPU/CPU 선택(Paddle)** — ⚠️ **런타임에 바꿀 수 없고, 설치 시 하나만**:
-- **CPU**: `pip install paddlepaddle==3.3.1`  그리고 `pip install paddleocr==3.7.0`
-- **GPU(NVIDIA/CUDA)**: `pip install paddlepaddle-gpu==3.2.1` (CUDA 맞는 인덱스)  그리고 `pip install paddleocr==3.7.0`
-- **동시 설치 불가**(둘 다 `paddle` 패키지를 제공해 충돌). GPU를 쓰려면 CPU판을 지우고 GPU판을 설치하세요.
-- Tesseract는 **CPU 전용**이라 GPU 개념이 없습니다.
-
-> 이미지 파일 경로: OCR은 업로드된 그림을 읽습니다. 서버 **TTS**(`pip install edge-tts`)가 있으면 mp3까지 만들어 저장하고, 없으면 **브라우저 음성**으로 읽습니다.
+### 12.1 OCR (사진 → 영어 텍스트) — PaddleOCR
+- **PaddleOCR 전용**으로 동작합니다. **GPU/CPU 중 하나만** 설치(런타임 전환 불가, 동시 설치 불가).
+  - **CPU**: `pip install paddlepaddle==3.3.1`  그리고 `pip install paddleocr==3.7.0`
+  - **GPU(NVIDIA/CUDA)**: `pip install paddlepaddle-gpu==3.2.1`(CUDA 인덱스)  그리고 `pip install paddleocr==3.7.0`
+- 설치 후 **첫 OCR 호출 시 모델을 내려받습니다**(인터넷 필요).
+- **미설치면 OCR 불가** → 그림만 저장됩니다(이후 설치 후 [재처리]).
+- 설정(⚙️→영어)에는 엔진 선택이 없고, 설치 여부만 참고하면 됩니다.
 
 ### 12.2 번역
 - OCR로 뽑은 영어를 **설정한 LLM**으로 한국어 번역(영→한). LLM 키/엔드포인트는 §11 참고.
