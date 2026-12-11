@@ -30,14 +30,13 @@ opencv-python
 numpy
 
 # ── 선택: 영어 자료(따라 읽기) OCR / TTS ─────────────────────
-# OCR(책 사진 → 영어 텍스트) = **PaddleOCR 전용**. GPU/CPU 중 **하나만** 설치(동시 설치 불가).
-#   CPU:  pip install paddlepaddle==3.3.1  &&  pip install paddleocr==3.7.0
-#   GPU:  pip install paddlepaddle-gpu==3.2.1  (CUDA 맞는 인덱스)  &&  pip install paddleocr==3.7.0
-#   ※ 설치 후 첫 OCR 호출 시 모델을 내려받는다(인터넷 필요). 미설치면 OCR 불가(그림만 저장).
-# TTS(읽어주기, 선택): 없으면 브라우저 음성으로 대체된다.
+# OCR(책 사진 → 영어 텍스트)은 **별도 파일**로 설치합니다(GPU/CPU 중 하나만):
+#   CPU:  pip install -r requirements-ocr-cpu.txt
+#   GPU:  pip install -r requirements-ocr-gpu.txt   (NVIDIA/CUDA, 인덱스 맞춤 필요)
+#   ※ paddlepaddle 와 paddlepaddle-gpu 는 동시 설치 불가(같은 paddle 패키지).
+#   ※ 미설치면 OCR 없이 동작(그림만 저장).
+# TTS(읽어주기, 선택): 없으면 브라우저 음성으로 대체.
 #   pip install edge-tts
-# paddleocr                   # (선택) 먼저 paddlepaddle(-gpu) 설치 후
-# edge-tts                    # 서버 TTS(읽어주기 mp3). 미설치 시 브라우저 TTS
 
 # ── 선택: 개발/테스트 ────────────────────────────────────────
 # pytest

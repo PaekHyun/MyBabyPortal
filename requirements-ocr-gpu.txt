@@ -1,0 +1,15 @@
+# MyBabyPortal — 영어 자료(따라 읽기) OCR : **GPU 버전** (PaddleOCR, NVIDIA/CUDA)
+#
+# 설치:
+#   pip install -r requirements-ocr-gpu.txt
+#
+# ⚠️ 아래 --extra-index-url 의 CUDA 버전(cu126)을 **PC의 CUDA에 맞게** 바꾸세요.
+#    예) cu118 / cu126 / cu129 ...  (맞지 않으면 설치/실행 오류가 납니다)
+#    CUDA 버전 확인:  nvidia-smi  (우측 상단 "CUDA Version")
+# ⚠️ CPU 버전(requirements-ocr-cpu.txt)과 **함께 설치하지 마세요**(충돌).
+# ⚠️ 첫 OCR 호출 시 모델을 내려받습니다(인터넷 필요).
+# ⚠️ TTS(읽어주기)까지 원하면: pip install edge-tts
+
+--extra-index-url https://www.paddlepaddle.org.cn/packages/stable/cu126/
+paddlepaddle-gpu==3.2.1
+paddleocr==3.7.0

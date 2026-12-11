@@ -242,12 +242,12 @@ python -c "import cv2; print('cv2', cv2.__version__)"
 (그림 보고 말하기는 그림만 + 단계별 AI 설명 사용)
 
 ### 12.1 OCR (사진 → 영어 텍스트) — PaddleOCR
-- **PaddleOCR 전용**으로 동작합니다. **GPU/CPU 중 하나만** 설치(런타임 전환 불가, 동시 설치 불가).
-  - **CPU**: `pip install paddlepaddle==3.3.1`  그리고 `pip install paddleocr==3.7.0`
-  - **GPU(NVIDIA/CUDA)**: `pip install paddlepaddle-gpu==3.2.1`(CUDA 인덱스)  그리고 `pip install paddleocr==3.7.0`
+- **PaddleOCR 전용**. GPU/CPU 중 **하나만** 설치합니다(런타임 전환 불가, 동시 설치 불가). 파일로 분리되어 있습니다.
+  - **CPU**: `pip install -r requirements-ocr-cpu.txt`
+  - **GPU(NVIDIA/CUDA)**: `pip install -r requirements-ocr-gpu.txt` — 파일 안의 `cu126` 인덱스를 **PC CUDA에 맞게** 수정(확인: `nvidia-smi`)
 - 설치 후 **첫 OCR 호출 시 모델을 내려받습니다**(인터넷 필요).
-- **미설치면 OCR 불가** → 그림만 저장됩니다(이후 설치 후 [재처리]).
-- 설정(⚙️→영어)에는 엔진 선택이 없고, 설치 여부만 참고하면 됩니다.
+- **미설치면 OCR 없이 동작**(그림만 저장) → 이후 설치 후 [재처리].
+- 설정(⚙️→영어)에는 엔진 선택이 없습니다(설치 여부만 참고).
 
 ### 12.2 번역
 - OCR로 뽑은 영어를 **설정한 LLM**으로 한국어 번역(영→한). LLM 키/엔드포인트는 §11 참고.
