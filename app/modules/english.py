@@ -80,10 +80,11 @@ def create_book(payload: dict):
 
 
 @router.post("/books/{book_id}/images")
-async def upload_book_images(book_id: int, files: list[UploadFile] = File(...)):
+async def upload_book_images(book_id: int, files: list[UploadFile] = File(...), describe: bool = False):
     """책에 그림 여러 장을 업로드 → 페이지로 추가. **파일명 순서대로** page_no 부여.
 
     그림 보고 말하기(picture) 자료용. 학습 트리에는 원본 파일명으로 표시된다.
+    describe=true 이면 업로드 후 각 페이지의 1~5단계를 LLM으로 미리 생성·저장.
     """
     b = db.query_one("SELECT * FROM english_books WHERE id=?", (book_id,))
     if not b:
@@ -107,7 +108,10 @@ async def upload_book_images(book_id: int, files: list[UploadFile] = File(...)):
                 "VALUES (?,?,?,?,?,?)",
                 (book_id, n, utils.safe_name(fname), meta["rel_path"], kind, utils.now_iso()))
             saved.append({"id": cur.lastrowid, "page_no": n, "orig_name": utils.safe_name(fname)})
-    return {"ok": True, "added": len(saved), "pages": saved}
+    if describe:
+        for s in saved:
+            _gen_levels(s["id"])
+    return {"ok": True, "added": len(saved), "pages": saved, "described": bool(describe)}
 
 
 @router.get("/pages")
@@ -132,6 +136,41 @@ def create_page(payload: dict):
         pid = cur.lastrowid
     _bump_gamification(payload.get("profile_id"))
     return {"id": pid}
+
+
+def _gen_level(page_id: int, level: int) -> dict | None:
+    """한 단계 생성·저장(캐시 있으면 재사용). 성공 시 결과 dict."""
+    row = db.query_one("SELECT * FROM english_pages WHERE id=?", (page_id,))
+    if not row:
+        return None
+    cached = db.query_one("SELECT * FROM english_phrase_cache WHERE page_id=? AND level=?", (page_id, level))
+    if cached and cached["text_en"]:
+        return {"level": level, "text_en": cached["text_en"], "text_ko": cached["text_ko"], "cached": True}
+    base = (row["ocr_text"] or row["text_en"] or f"picture page {row['page_no']}")
+    r = llm.describe_picture(base, level)
+    if not r.get("ok"):
+        return {"level": level, "ok": False, "reason": r.get("reason", "error")}
+    with db.tx() as c:
+        c.execute("INSERT INTO english_phrase_cache(page_id, level, text_en, text_ko, created_at) "
+                  "VALUES (?,?,?,?,?) ON CONFLICT(page_id, level) DO UPDATE SET text_en=excluded.text_en, "
+                  "text_ko=excluded.text_ko",
+                  (page_id, level, r["text_en"], r["text_ko"], utils.now_iso()))
+        c.execute("UPDATE english_pages SET text_en=?, text_ko=? WHERE id=?", (r["text_en"], r["text_ko"], page_id))
+    return {"level": level, "text_en": r["text_en"], "text_ko": r["text_ko"], "cached": False}
+
+
+def _gen_levels(page_id: int, levels=(1, 2, 3, 4, 5)) -> list:
+    return [x for x in (_gen_level(page_id, lv) for lv in levels) if x]
+
+
+@router.post("/pages/{pid}/describe-all")
+def describe_all(pid: int):
+    """AI로 읽어주기: 한 페이지의 1~5단계를 한 번에 생성·저장."""
+    if not db.query_one("SELECT id FROM english_pages WHERE id=?", (pid,)):
+        raise HTTPException(404, "page not found")
+    out = _gen_levels(pid)
+    ok = sum(1 for x in out if x.get("text_en"))
+    return {"ok": True, "levels": out, "done": ok}
 
 
 @router.get("/describe")

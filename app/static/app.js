@@ -824,13 +824,13 @@ async function enManage() {
         <option value="read" ${kind === "read" ? "selected" : ""}>📖 따라 읽기 (그림+영어+번역)</option>
         <option value="picture" ${kind === "picture" ? "selected" : ""}>🖼 그림 보고 말하기 (그림만)</option>
       </select></div>
-    <div class="card"><h3>책 (${isPic ? "그림" : "따라 읽기"}) 만들기</h3>
-      <div class="row"><select class="grow" id="enBookSeries">${series.series.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select>
-        <input class="grow" id="enBook" placeholder="책 이름 (예: Activity)">
-        <button class="primary" id="enBookAdd">책 추가</button></div>
-      <div class="muted" style="margin-top:4px">시리즈가 없으면 먼저 “시리즈 추가” 하세요.</div></div>
-    <div class="card" style="margin-top:12px"><h3>시리즈</h3>
-      <div class="row"><input class="grow" id="enSeries" placeholder="시리즈명"><button class="primary" id="enSeriesAdd">시리즈 추가</button></div></div>
+    <div class="card"><h3>시리즈</h3>
+      <div class="row"><input class="grow" id="enSeries" placeholder="시리즈명 (예: Activity)"><button class="primary" id="enSeriesAdd">시리즈 추가</button></div>
+      <div style="margin-top:6px">${series.series.map((s2) => `<span class="tag">${esc(s2.name)}</span>`).join("") || "<span class='muted'>없음</span>"}</div></div>
+    <div class="card" style="margin-top:12px"><h3>책 (${isPic ? "그림" : "따라 읽기"}) 만들기</h3>
+      <div class="row"><select class="grow" id="enBookSeries">${series.series.map((s2) => `<option value="${s2.id}">${esc(s2.name)}</option>`).join("")}</select>
+        <input class="grow" id="enBook" placeholder="책 이름 (예: Activity 1)">
+        <button class="primary" id="enBookAdd">책 추가</button></div></div>
     <div class="card" style="margin-top:12px" id="enPagesBox"></div>
     <div class="card" style="margin-top:12px" id="enManTree"></div>`;
 
@@ -851,12 +851,14 @@ async function enManage() {
     if (!bks.length) { box.innerHTML = `<h3>페이지</h3><div class="muted">위에서 책을 먼저 추가하세요.</div>`; return; }
     const bid = selBook || bks[0].id;
     const pgs = (await api(`/english/pages?book_id=${bid}`)).pages || [];
-    box.innerHTML = `<h3>페이지 <span class="muted">(${bks.find((b) => b.id === bid).name})</span></h3>
+    box.innerHTML = `<h3>페이지 <span class="muted">(${bks.find((x) => x.id === bid).name})</span></h3>
       <div class="row"><span class="muted">책</span>
-        <select id="enPBook" style="width:220px">${bks.map((b) => `<option value="${b.id}" ${b.id === bid ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>
+        <select id="enPBook" style="width:200px">${bks.map((x) => `<option value="${x.id}" ${x.id === bid ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
         <input type="file" id="enPFiles" accept="image/*" multiple>
-        <button class="primary" id="enPAdd">${isPic ? "+ 그림 추가" : "+ 페이지(그림) 추가"}</button></div>
-      <div class="muted" style="margin-top:4px">여러 장 선택 시 <b>파일명 순서</b>대로 추가됩니다.${isPic ? "" : " (영어 텍스트·번역은 OCR/번역 단계에서 채웁니다)"}</div>
+        <button class="primary" id="enPAdd">${isPic ? "+ 그림 추가" : "+ 페이지(그림) 추가"}</button>
+        ${isPic ? `<label class="tag"><input type="checkbox" id="enPDesc" style="width:auto" checked> AI로 단계별 미리 읽어주기</label>` : ""}</div>
+      <div class="muted" style="margin-top:4px">여러 장 선택 시 <b>파일명 순서</b>대로 추가됩니다.${isPic ? " 체크하면 업로드 직후 <b>1~5단계 AI 설명</b>을 만들어 저장합니다." : " (영어 텍스트·번역은 OCR/번역 단계에서 채웁니다)"}</div>
+      <div id="enPStatus" class="muted" style="margin-top:4px"></div>
       <div style="margin-top:8px">${pgs.map((pg) => `<div class="row" style="align-items:center;padding:2px 0">
         <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:44px;height:44px;object-fit:cover;border-radius:6px" onerror="this.style.visibility='hidden'">
         <span>${esc(pg.orig_name || pg.text_en || pg.ocr_text || ("페이지 " + pg.page_no))}</span></div>`).join("") || "<div class='muted'>페이지 없음</div>"}</div>`;
@@ -864,22 +866,27 @@ async function enManage() {
     box.querySelectorAll(".thumb").forEach((im) => im.onclick = () => lightbox(im.dataset.src));
     $("#enPAdd").onclick = async () => {
       const f = $("#enPFiles").files; if (!f || !f.length) { alert("그림을 선택하세요"); return; }
-      await upload(`/english/books/${bid}/images`, f);
+      const desc = isPic && $("#enPDesc") && $("#enPDesc").checked;
+      const st2 = $("#enPStatus");
+      st2.textContent = desc ? "업로드 + AI 단계 생성 중… (잠시 걸립니다)" : "업로드 중…";
+      await upload(`/english/books/${bid}/images?describe=${desc ? "true" : "false"}`, f);
+      st2.textContent = desc ? "업로드 · AI 단계 생성 완료" : "업로드 완료";
       renderBookPages(bid); renderTree();
     };
   }
 
-  // 시리즈 > 책 > 페이지 트리(모두 기본 접힘). 각 노드 삭제 가능.
+  // 시리즈 > 책 > 페이지 트리(모두 기본 접힘). 페이지 선택 → AI 단계별 읽어주기.
+  let selPage = null;
   async function renderTree() {
     const box = $("#enManTree");
     const ser = (await api("/english/series")).series.slice().sort((x, y) => (x.name || "").localeCompare(y.name || ""));
     const bks = (await api(`/english/books?kind=${kind}`)).books.slice().sort((x, y) => (x.name || "").localeCompare(y.name || ""));
     const rows = [];
-    for (const s of ser) {
-      const sBooks = bks.filter((b) => b.series_id === s.id);
-      const open = ENMTREE["s" + s.id] === true;
-      rows.push(`<div style="margin-top:4px"><button class="ghost" data-mts="${s.id}" style="padding:2px 4px">${open ? "▾" : "▸"} 📚 ${esc(s.name)} <span class="muted">(${sBooks.length})</span></button>
-        <button class="ghost" data-dseries="${s.id}" style="padding:1px 4px;color:var(--warn)">✕</button></div>`);
+    for (const s2 of ser) {
+      const sBooks = bks.filter((bk) => bk.series_id === s2.id);
+      const open = ENMTREE["s" + s2.id] === true;
+      rows.push(`<div style="margin-top:4px"><button class="ghost" data-mts="${s2.id}" style="padding:2px 4px">${open ? "▾" : "▸"} 📚 ${esc(s2.name)} <span class="muted">(${sBooks.length})</span></button>
+        <button class="ghost" data-dseries="${s2.id}" style="padding:1px 4px;color:var(--warn)">✕</button></div>`);
       if (!open) continue;
       for (const bk of sBooks) {
         const bo = ENMTREE["b" + bk.id] === true;
@@ -888,32 +895,49 @@ async function enManage() {
         if (!bo) continue;
         const pgs = (await api(`/english/pages?book_id=${bk.id}`)).pages.slice().sort((x, y) => (x.page_no || 0) - (y.page_no || 0));
         for (const pg of pgs) {
-          rows.push(`<div style="margin-left:30px;display:flex;align-items:center;gap:6px;padding:1px 0">
+          const on = selPage === pg.id;
+          rows.push(`<div style="margin-left:30px;display:flex;align-items:center;gap:6px;padding:1px 0;${on ? "background:var(--accent-soft);border-radius:6px" : ""}">
             <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:34px;height:26px;object-fit:cover;border-radius:4px" onerror="this.style.visibility='hidden'">
-            <span style="font-size:13px">${esc(pg.orig_name || ("p" + (pg.page_no || "")))}</span>
+            <button class="ghost" data-tsel="${pg.id}" style="padding:1px 4px;font-size:13px">${esc(pg.orig_name || ("p" + (pg.page_no || "")))}</button>
             <button class="ghost" data-dpage="${pg.id}" style="padding:1px 4px;color:var(--warn)">✕</button></div>`);
         }
       }
     }
-    box.innerHTML = `<h3>🗂 시리즈 / 책 / 페이지</h3>${rows.join("") || "<div class='muted'>자료가 없습니다.</div>"}`;
+    box.innerHTML = `<h3>🗂 시리즈 / 책 / 페이지</h3>${rows.join("") || "<div class='muted'>자료가 없습니다.</div>"}
+      ${isPic ? `<div class="row" style="margin-top:8px">
+        <button class="primary" id="enTreeAI" ${selPage ? "" : "disabled"}>🔊 AI로 읽어주기 (1~5단계)</button>
+        <span class="muted" id="enTreeMsg">${selPage ? "선택한 페이지의 1~5단계를 만들어 저장합니다." : "아래에서 페이지를 먼저 선택하세요."}</span></div>` : ""}`;
     box.querySelectorAll(".thumb").forEach((im) => im.onclick = () => lightbox(im.dataset.src));
     box.querySelectorAll("[data-mts]").forEach((x) => x.onclick = () => { const k = "s" + x.dataset.mts; ENMTREE[k] = ENMTREE[k] !== true; renderTree(); });
     box.querySelectorAll("[data-mtb]").forEach((x) => x.onclick = () => { const k = "b" + x.dataset.mtb; ENMTREE[k] = ENMTREE[k] !== true; renderTree(); });
+    box.querySelectorAll("[data-tsel]").forEach((x) => x.onclick = () => { selPage = parseInt(x.dataset.tsel, 10); renderTree(); });
     box.querySelectorAll("[data-dseries]").forEach((x) => x.onclick = async () => {
       if (!confirm("시리즈와 그 안의 책·페이지를 모두 삭제할까요?")) return;
       await api(`/english/series/${x.dataset.dseries}`, { method: "DELETE" }).catch(() => {});
-      renderBookPages(); renderTree();
+      selPage = null; renderBookPages(); renderTree();
     });
     box.querySelectorAll("[data-dbook]").forEach((x) => x.onclick = async () => {
       if (!confirm("이 책과 페이지를 삭제할까요?")) return;
       await api(`/english/books/${x.dataset.dbook}`, { method: "DELETE" }).catch(() => {});
-      renderBookPages(); renderTree();
+      selPage = null; renderBookPages(); renderTree();
     });
     box.querySelectorAll("[data-dpage]").forEach((x) => x.onclick = async () => {
       if (!confirm("이 페이지를 삭제할까요?")) return;
       await api(`/english/pages/${x.dataset.dpage}`, { method: "DELETE" }).catch(() => {});
+      if (selPage === parseInt(x.dataset.dpage, 10)) selPage = null;
       renderBookPages(); renderTree();
     });
+    const aiBtn = box.querySelector("#enTreeAI");
+    if (aiBtn) aiBtn.onclick = async () => {
+      if (!selPage) return;
+      const msg = box.querySelector("#enTreeMsg");
+      aiBtn.disabled = true; msg.textContent = "AI가 1~5단계를 만드는 중… (순차 처리)";
+      try {
+        const r = await api(`/english/pages/${selPage}/describe-all`, { method: "POST" });
+        msg.textContent = `완료: ${r.done}/5단계 저장됨`;
+      } catch (e) { msg.textContent = "실패: " + (e.message || ""); }
+      aiBtn.disabled = false;
+    };
   }
 }
 
