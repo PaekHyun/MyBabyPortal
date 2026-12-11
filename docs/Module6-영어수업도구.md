@@ -293,9 +293,46 @@ AZURE_SPEECH_REGION=koreacentral
 
 ---
 
-## 15. 구현 현황 (2026-12 · MyBabyPortal)
-- **현재**: 영어 탭에 시리즈/책/페이지 **추가 최소 기능** + 단어장 + 게이미피케이션 카드(포인트/레벨). OCR/TTS/번역/말하기 채점/서브탭/설정 연동 **미구현**(자리만).
-- 이 문서의 §3~§7이 **개정 목표**. 실제 구현은 위 개발 순서를 따른다.
+## 15. 구현 현황 (2026-12-11 · MyBabyPortal)
+
+### 15.1 화면/모드
+- **영어 탭 = 2개 서브탭**: `🎧 학습` / `🗂 자료관리`
+- **학습 = 3모드**: `🖼 그림 보고 말하기` / `📖 따라 읽기` / `📓 단어장`
+- **모드별 자료 분리**: `english_books.kind`/`english_pages.kind` = `read` | `picture`.
+  그림책(activity)은 그림 모드에만, 읽기책(Oxford)은 따라 읽기에만 보인다(`?kind=`).
+
+### 15.2 따라 읽기 / 그림 보고 말하기
+- **따라 읽기**: 그림+영어+번역, **🔊 AI가 읽어주기**(속도 0.5×~1.5×), 오른쪽 `시리즈 > 책` 트리뷰.
+- **그림 보고 말하기**: 그림만(+짧은 힌트), **단계 1~5**(1=간단 ~ 5=자세히) 선택.
+  - **[🔊 AI가 읽어주기]** → **단계별 설명을 캐시**(`english_phrase_cache`, 페이지×단계)에서 재사용, 없으면 **LLM 생성 후 저장**.
+  - 서버 음성이 없으면 **브라우저 TTS 폴백**으로 읽어준다.
+- **AI 읽어주기 = LLM 1개**(그림 설명 생성) + **브라우저 TTS**(재생).
+
+### 15.3 단어장(검색형 사전)
+- **한글** → 한영(LLM, 여러 영단어) / **영어** → 영한(LLM) + **영영(dictionaryapi.dev, 키 불필요)**.
+- 검색 결과 **[＋ 저장]** → 오른쪽 **영어 A/B/C 트리**(**기본 접힘**)에 단어만 저장.
+- 한영 결과의 영어단어도 저장, 저장 시 **영영·영한 함께 수집**(`english_vocabulary.meanings/en_defs`).
+- 단어 클릭 → **단어 학습 칸**: 영영·영한 표시, **뜻 가리기(blind)** 토글, **🔊 재생**.
+
+### 15.4 LLM / 발음평가
+- **LLM**: 설정(⚙️→영어) 또는 `_cred_key.json`. 엔진 `groq`/`gemini`/`openai`/`ollama`(자체 서버 `base_url` 지원, 키 없어도 가능).
+- **발음평가(Azure Speech Pronunciation)**: 키가 있으면 자동 활성, **미설정이면 말하기 평가 체크박스 비활성**.
+
+### 15.5 DB 추가
+- `english_phrase_cache(page_id, level, text_en, text_ko, audio_path)`
+- `english_books.kind`, `english_pages.kind`
+- `english_vocabulary.meanings`(영한 JSON), `en_defs`(영영 JSON)
+
+### 15.6 자격증명
+- **`data/secrets/_cred_key.json`** (또는 `secrets/_cred_key.json`) — 예시: `secrets/_cred_key.example.json`.
+  - `llm.{engine,api_key,base_url,model}` · `azure_speech.{key,region}`
+  - 두 위치 **병합**(빈 값 무시). 우선: 설정 화면 입력 > 파일. git 제외.
+
+### 15.7 남은 단계
+- **녹음 → STT → 문법 채점 → Azure 발음평가 → 결과 카드** 실연결.
+- OCR(사진 업로드)·서버 TTS 생성(단계별 문장 낭독).
+- 단계별 설명을 **이미지 비전**으로 생성(현재는 텍스트 힌트 기반).
+- 게이미피케이션(Streak/배지) 규칙.
 
 ## 16. 참고
 - roadmap: [roadmap.md](roadmap.md) §2.6 · §3 · §4(P6) · §5.1(#4,#5) · §7

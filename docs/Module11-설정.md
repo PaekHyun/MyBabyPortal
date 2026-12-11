@@ -46,10 +46,13 @@
 - 파일: `app/static/app.js` — `viewSettings()`, `loadCfg()`, `lhOf()`
 - 줄바꿈 표시 공용 헬퍼: `nl2br()` (esc 후 `\n` → `<br>`)
 
-## 7. 구현 현황 (2026-12 · MyBabyPortal)
+## 7. 구현 현황 (2026-12-11 · MyBabyPortal)
 - **동작**: 설정 탭(코드 없이 진입), 캘린더 동기화 주기, 게시판 글쓴이 이름·줄간격, 부모 일기 줄간격
-- **예정(문서)**: 영어 탭 — LLM·STT·발음 엔진 선택 + 폴백 순서 + 연결 테스트([Module6-영어수업도구.md](Module6-영어수업도구.md) §7)
-- **검증**: `GET/PUT /settings` 실행 확인(400 검증 포함)
+- **영어 탭(동작)**:
+  - **LLM 엔진·키**(groq/gemini/openai/ollama), base_url·model — 사전·번역·그림설명에 사용
+  - **발음평가(Azure Speech Pronunciation)**: 리전·키 입력. **키가 없으면 말하기 평가 체크박스 비활성**(백엔드도 400 거부)
+- **자격증명 파일**: `data/secrets/_cred_key.json`(또는 `secrets/_cred_key.json`) 수동 입력도 지원(예시 `secrets/_cred_key.example.json`). 두 위치 병합(빈 값 무시), 우선 설정화면 > 파일, git 제외.
+- **검증**: `GET/PUT /settings` 실행, 키 파일 인식(`speaking_available`/`llm.is_available`) 테스트 통과
 - **미구현**: 아이 일기·진도·노트 세부 설정(자리만)
 
 ## 8. 참고
