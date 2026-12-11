@@ -334,6 +334,15 @@ AZURE_SPEECH_REGION=koreacentral
 - 단계별 설명을 **이미지 비전**으로 생성(현재는 텍스트 힌트 기반).
 - 게이미피케이션(Streak/배지) 규칙.
 
+### 15.8 자료관리(따라 읽기) — OCR → 번역 → TTS (2026-12-11)
+- **업로드 시 자동**: 책 사진 여러 장 → **파일명 순서**로 페이지 → `☑ OCR → 번역 → TTS 자동`(기본 켜짐)
+  - **OCR**: `app/ocr.py` (PaddleOCR 있으면 → Tesseract 폴백). 설정(⚙️→영어→OCR)에서 엔진 선택(auto/paddle/tesseract).
+  - **번역**: OCR 영어 → **LLM 영→한**(`llm.translate_en_to_ko`).
+  - **TTS**: `edge-tts` 있으면 mp3 생성·저장(`audio_path`), 없으면 브라우저 TTS.
+- **수동 재처리**: 트리에서 페이지 선택 → **[⚙ 선택 페이지 재처리 (OCR·번역·TTS)]**. 엔드포인트 `POST /english/pages/{id}/process`.
+- **GPU/CPU(Paddle)**: 설치 시 택1(`paddlepaddle` vs `paddlepaddle-gpu`) — 런타임 선택 불가, 동시 설치 불가. Tesseract는 CPU 전용.
+- 참조 구현: `../../../snap2read_v2/server.py` 의 `ocr_image()`/`tts_edge`/번역 로직.
+
 ## 16. 참고
 - roadmap: [roadmap.md](roadmap.md) §2.6 · §3 · §4(P6) · §5.1(#4,#5) · §7
 - 기존 구현: `../../../snap2read_v2/README.md`, `../../../snap2read_v2/server.py`

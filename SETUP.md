@@ -233,3 +233,38 @@ python -c "import cv2; print('cv2', cv2.__version__)"
 
 > 우선순위: **설정 화면 입력 > `_cred_key.json`**. `data/` 는 git 제외입니다.
 
+
+---
+
+## 12. 영어 자료(따라 읽기) — OCR / 번역 / TTS
+
+자료관리(**🗂 자료관리 → 📖 따라 읽기**)에서 책 사진을 올리면 **OCR → 번역 → TTS** 를 자동 실행합니다.
+(그림 보고 말하기는 그림만 + 단계별 AI 설명 사용)
+
+### 12.1 OCR (사진 → 영어 텍스트)
+엔진 두 가지 — **설정(⚙️ → 영어 → OCR)** 에서 선택:
+| 엔진 | 설치 | 비고 |
+|---|---|---|
+| **자동(기본)** | Paddle(있으면) → Tesseract | 둘 다 없으면 오류 |
+| **Tesseract** | `winget install --id UB-Mannheim.TesseractOCR` + `pip install pytesseract` | **CPU 전용** |
+| **PaddleOCR** | 아래 참고 | 정확도↑, 다국어 |
+
+**GPU/CPU 선택(Paddle)** — ⚠️ **런타임에 바꿀 수 없고, 설치 시 하나만**:
+- **CPU**: `pip install paddlepaddle==3.3.1`  그리고 `pip install paddleocr==3.7.0`
+- **GPU(NVIDIA/CUDA)**: `pip install paddlepaddle-gpu==3.2.1` (CUDA 맞는 인덱스)  그리고 `pip install paddleocr==3.7.0`
+- **동시 설치 불가**(둘 다 `paddle` 패키지를 제공해 충돌). GPU를 쓰려면 CPU판을 지우고 GPU판을 설치하세요.
+- Tesseract는 **CPU 전용**이라 GPU 개념이 없습니다.
+
+> 이미지 파일 경로: OCR은 업로드된 그림을 읽습니다. 서버 **TTS**(`pip install edge-tts`)가 있으면 mp3까지 만들어 저장하고, 없으면 **브라우저 음성**으로 읽습니다.
+
+### 12.2 번역
+- OCR로 뽑은 영어를 **설정한 LLM**으로 한국어 번역(영→한). LLM 키/엔드포인트는 §11 참고.
+- LLM 없으면 텍스트(OCR)만 저장되고 번역은 비어 있습니다.
+
+### 12.3 실행 방법
+1. 서버 재시작
+2. **영어 → 🗂 자료관리 → 📖 따라 읽기** → 시리즈·책 추가 → `☑ OCR → 번역 → TTS 자동` 두고 그림 업로드
+3. 목록에 **OCR 영어 + 번역** 표시. 빠진 건 **트리에서 페이지 선택 → [⚙ 선택 페이지 재처리]**
+4. **🎧 학습 → 📖 따라 읽기**에서 원문·번역·🔊 확인
+
+> Tesseract 미설치·Paddle 미설치면 OCR이 실패합니다(그림만 저장). 이 경우 위 설치 후 재처리하세요.

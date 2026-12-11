@@ -8,7 +8,19 @@ from __future__ import annotations
 import os
 import shutil
 
+from . import db
+
 from PIL import Image, ImageOps
+
+
+def engine_mode() -> str:
+    """설정된 OCR 엔진: auto(기본) / paddle / tesseract."""
+    try:
+        row = db.query_one("SELECT value FROM settings WHERE key='ocr_engine'")
+        v = (row["value"] if row else "auto") or "auto"
+    except Exception:  # noqa: BLE001
+        v = "auto"
+    return v if v in ("auto", "paddle", "tesseract") else "auto"
 
 
 def _tesseract_cmd() -> str | None:
@@ -69,9 +81,13 @@ def available() -> bool:
 
 
 def ocr_image(path: str, lang: str = "eng") -> str:
-    """사진 → 텍스트. Paddle 우선, 실패 시 Tesseract."""
+    """사진 → 텍스트. 설정(ocr_engine)에 따라 Paddle/Tesseract 선택, 기본은 Paddle→Tesseract."""
+    mode = engine_mode()
+    if mode == "tesseract":
+        return _ocr_tesseract(path, lang)
+    if mode == "paddle":
+        return _ocr_paddle(path, "en" if lang.startswith("eng") else lang)
     try:
         return _ocr_paddle(path, "en" if lang.startswith("eng") else lang)
     except Exception:  # noqa: BLE001
-        pass
-    return _ocr_tesseract(path, lang)
+        return _ocr_tesseract(path, lang)

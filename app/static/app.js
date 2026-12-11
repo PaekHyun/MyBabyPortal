@@ -1438,6 +1438,16 @@ async function viewSettings() {
         <input type="checkbox" id="setSpeak" style="width:auto" ${st.speaking_enabled ? "checked" : ""} ${avail ? "" : "disabled"}> 말하기 평가 사용</label>
       <div class="muted" style="margin-top:6px">${avail ? "키가 설정되어 말하기 평가를 켤 수 있습니다." : "발음 API 키가 설정되지 않아 말하기 평가를 켤 수 없습니다(체크박스 비활성)."}</div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
+      <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
+      <h3>영어 · OCR (책 사진 → 영어 텍스트)</h3>
+      <div class="row"><span class="muted">OCR 엔진</span>
+        <select id="setOcr" style="width:220px">
+          ${[["auto","자동 (Paddle → Tesseract)"],["paddle","PaddleOCR"],["tesseract","Tesseract (CPU)"]].map(([v, l]) => `<option value="${v}" ${st.ocr_engine === v ? "selected" : ""}>${l}</option>`).join("")}
+        </select></div>
+      <div class="row" style="margin-top:8px"><button class="primary" id="setOcrSave">OCR 설정 저장</button>
+        <span class="muted">${st.ocr_paddle ? "Paddle 설치됨" : "Paddle 미설치"} · ${st.ocr_tesseract ? "Tesseract 설치됨" : "Tesseract 미설치"}</span></div>
+      <div class="muted" style="margin-top:6px">GPU/CPU는 <b>설치 시</b> 선택합니다(paddlepaddle=CPU / paddlepaddle-gpu=GPU, 동시 설치 불가). Tesseract는 CPU 전용.</div>
+      <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <h3>영어 · LLM (사전·번역·OCR 번역·그림설명)</h3>
       <div class="muted">단어 사전(한↔영), 자료관리 OCR 후 <b>영→한 번역</b>, 그림 보고 말하기 <b>단계별 설명</b>에 사용합니다.</div>
       <div class="row" style="margin-top:8px"><span class="muted">LLM 엔진</span>
@@ -1464,6 +1474,10 @@ async function viewSettings() {
       await _putSettings(pl);
       $("#setMsg").textContent = "저장했습니다.";
       viewSettings();
+    };
+    $("#setOcrSave").onclick = async () => {
+      await _putSettings({ ocr_engine: $("#setOcr").value });
+      $("#setMsg").textContent = "저장했습니다.";
     };
     $("#setEngSave").onclick = async () => {
       const pl = { english_pron_engine: $("#setPronEng").value, azure_speech_region: $("#setAzRegion").value.trim() };
