@@ -103,6 +103,8 @@ def get_settings():
             "speaking_enabled": speaking_enabled(),
             "english_llm_engine": llm.llm_config()["engine"],
             "llm_key_set": bool(llm.llm_config()["api_key"]),
+            "llm_base_url": llm.llm_config()["base_url"],
+            "llm_model": llm.llm_config()["model"],
             "llm_available": llm.is_available()}
 
 

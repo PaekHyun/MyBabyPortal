@@ -1321,14 +1321,19 @@ async function viewSettings() {
         <input type="checkbox" id="setSpeak" style="width:auto" ${st.speaking_enabled ? "checked" : ""} ${avail ? "" : "disabled"}> 말하기 평가 사용</label>
       <div class="muted" style="margin-top:6px">${avail ? "키가 설정되어 말하기 평가를 켤 수 있습니다." : "발음 API 키가 설정되지 않아 말하기 평가를 켤 수 없습니다(체크박스 비활성)."}</div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
-      <h3>영어 · 단어 사전(LLM)</h3>
-      <div class="muted">단어장 검색에 사용합니다. 한글이면 한→영, 영어면 영→한+영영(무료사전 보강).</div>
+      <h3>영어 · LLM (사전·번역·OCR 번역·그림설명)</h3>
+      <div class="muted">단어 사전(한↔영), 자료관리 OCR 후 <b>영→한 번역</b>, 그림 보고 말하기 <b>단계별 설명</b>에 사용합니다.</div>
       <div class="row" style="margin-top:8px"><span class="muted">LLM 엔진</span>
-        <select id="setLlmEng" style="width:220px">
-          ${[["none","없음"],["groq","Groq (무료 티어, 권장)"],["gemini","Google Gemini"],["openai","OpenAI (유료)"],["ollama","로컬 Ollama"]].map(([v,l]) => `<option value="${v}" ${st.english_llm_engine === v ? "selected" : ""}>${l}</option>`).join("")}
+        <select id="setLlmEng" style="width:240px">
+          ${[["none","없음"],["groq","Groq (무료 티어·권장)"],["gemini","Google Gemini (무료 티어)"],["openai","OpenAI 호환 (자체 서버·유료)"],["ollama","Ollama (로컬/원격)"]].map(([v,l]) => `<option value="${v}" ${st.english_llm_engine === v ? "selected" : ""}>${l}</option>`).join("")}
         </select></div>
-      <div class="row" style="margin-top:8px"><input id="setLlmKey" type="password" class="grow" placeholder="${st.llm_key_set ? "API 키 설정됨 (변경 시에만 입력)" : "API 키"}" />
-        <input id="setLlmModel" class="grow" placeholder="모델(선택)" value="${esc(st.llm_model || "")}" ${st.llm_model ? "" : "hidden"} /></div>
+      <div class="row" style="margin-top:8px"><input id="setLlmKey" type="password" class="grow" placeholder="${st.llm_key_set ? "API 키 설정됨 (변경 시에만 입력)" : "API 키 (Groq/Gemini/OpenAI, 자체 서버는 불필요)"}" />
+        <input id="setLlmModel" class="grow" placeholder="모델(선택)" value="${esc(st.llm_model || "")}" /></div>
+      <div class="row" style="margin-top:8px"><input id="setLlmBase" class="grow" placeholder="엔드포인트 base_url (선택) 예: http://166.79.26.88:8000/v1" value="${esc(st.llm_base_url || "")}" /></div>
+      <div class="muted" style="margin-top:6px">
+        예시 · <b>OpenAI 호환(자체 서버)</b>: base_url <code>http://166.79.26.88:8000/v1</code>, model <code>Qwen4-35B-A3B…gguf</code>, 키 불필요<br>
+        예시 · <b>Groq</b>: 키만 입력 · <b>Gemini</b>: 키만 입력 · <b>Ollama(원격 네이티브)</b>: base_url <code>http://&lt;host&gt;:11434</code> (<code>/v1</code> 없이)
+      </div>
       <div class="row" style="margin-top:8px"><button class="primary" id="setLlmSave">LLM 설정 저장</button>
         <span class="muted">${st.llm_available ? "✅ 사용 가능" : "키/엔진 미설정"}</span></div>
       <div id="setMsg" class="muted" style="margin-top:8px"></div></div>`;
@@ -1337,7 +1342,8 @@ async function viewSettings() {
       const k = $("#setLlmKey").value.trim();
       if (k) pl.llm_api_key = k;
       const mm = $("#setLlmModel").value.trim();
-      if (mm) pl.llm_model = mm;
+      pl.llm_model = mm;
+      pl.llm_base_url = $("#setLlmBase").value.trim();
       await _putSettings(pl);
       $("#setMsg").textContent = "저장했습니다.";
       viewSettings();
