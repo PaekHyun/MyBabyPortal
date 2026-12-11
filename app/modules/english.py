@@ -28,6 +28,39 @@ def create_series(payload: dict):
         return {"id": cur.lastrowid}
 
 
+def _delete_book(book_id: int) -> None:
+    """책과 그 페이지(이미지 파일·캐시) 삭제."""
+    for pg in db.query("SELECT id, image_path FROM english_pages WHERE book_id=?", (book_id,)):
+        if pg["image_path"]:
+            try:
+                utils.delete_file(pg["image_path"])
+            except Exception:  # noqa: BLE001
+                pass
+        with db.tx() as c:
+            c.execute("DELETE FROM english_phrase_cache WHERE page_id=?", (pg["id"],))
+    with db.tx() as c:
+        c.execute("DELETE FROM english_pages WHERE book_id=?", (book_id,))
+        c.execute("DELETE FROM english_books WHERE id=?", (book_id,))
+
+
+@router.delete("/books/{book_id}")
+def delete_book(book_id: int):
+    if not db.query_one("SELECT id FROM english_books WHERE id=?", (book_id,)):
+        raise HTTPException(404, "book not found")
+    _delete_book(book_id)
+    return {"ok": True}
+
+
+@router.delete("/series/{sid}")
+def delete_series(sid: int):
+    """시리즈와 그 책·페이지를 모두 삭제."""
+    for b in db.query("SELECT id FROM english_books WHERE series_id=?", (sid,)):
+        _delete_book(b["id"])
+    with db.tx() as c:
+        c.execute("DELETE FROM english_series WHERE id=?", (sid,))
+    return {"ok": True}
+
+
 @router.get("/books")
 def list_books(series_id: int | None = None, kind: str | None = None):
     sql = "SELECT * FROM english_books"; params: list = []
