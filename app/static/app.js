@@ -860,9 +860,10 @@ async function enLearn() {
 
 // ── 모드 A/B: 그림 보고 말하기 / 따라 읽기 ──
 async function enPages(st) {
+  const kind = ENMODE === "picture" ? "picture" : "read";   // 모드별 자료 분리
   const series = await api("/english/series");
-  const books = await api("/english/books");
-  const pages = await api("/english/pages");
+  const books = await api(`/english/books?kind=${kind}`);
+  const pages = await api(`/english/pages?kind=${kind}`);
   const gam = await api("/english/gamification");
   const body = $("#enModeBody");
   const list = pages.pages;
