@@ -870,10 +870,13 @@ async function enManage() {
       const desc = isPic && $("#enPDesc") && $("#enPDesc").checked;
       const useOcr = !isPic && $("#enPOcr") && $("#enPOcr").checked;
       const st2 = $("#enPStatus");
-      st2.textContent = (isPic && desc) ? "업로드 + AI 단계 생성 중… (잠시 걸립니다)"
-        : (!isPic && useOcr) ? "업로드 + OCR · 번역 · TTS 중… (잠시 걸립니다)" : "업로드 중…";
-      await upload(`/english/books/${bid}/images?describe=${desc ? "true" : "false"}`, f);
-      st2.textContent = "완료";
+      const total = f.length;
+      for (let i = 0; i < total; i++) {
+        st2.textContent = `업로드 ${i + 1}/${total} · ${f[i].name}` +
+          ((isPic && desc) ? " — AI 단계 생성 중…" : (useOcr ? " — OCR · 번역 · TTS 중…" : "…"));
+        await upload(`/english/books/${bid}/images?describe=${desc ? "true" : "false"}`, [f[i]]);
+      }
+      st2.textContent = `완료 (${total}장)`;
       renderBookPages(bid); renderTree();
     };
   }
@@ -949,6 +952,7 @@ async function enManage() {
 // ── 학습 모드 디스패처(그림 / 따라읽기 / 단어장) ──
 async function enLearn() {
   const st = await api("/settings").catch(() => ({}));
+  _cfg = { ..._cfg, ...st };
   const body = $("#enBody");
   body.innerHTML = `<div class="row" style="margin-bottom:12px" id="enModeTabs"></div><div id="enModeBody"></div>`;
   const tabs = $("#enModeTabs");
@@ -1032,7 +1036,7 @@ async function enPages(st) {
     stage.innerHTML = img + `<div class="muted" style="margin-top:6px">사진을 보고 영어로 말해 보세요.</div><div id="enPicText" style="margin-top:8px"></div>`;
     loadPictureDesc(p, stage);
   } else {
-    stage.innerHTML = img + `<div class="kid-cover" style="font-size:20px;line-height:1.7">${nl2br(p.ocr_text || "(빈 페이지)")}</div>` +
+    stage.innerHTML = img + `<div class="kid-cover" style="font-size:20px;line-height:${lhOf(_cfg.en_line_height)}">${nl2br(p.ocr_text || "(빈 페이지)")}</div>` +
       `<div class="muted" style="margin-top:4px">${nl2br(p.translation || "")}</div>`;
   }
   body.querySelectorAll("[data-src]").forEach((b) => b.onclick = () => { const id = b.dataset.src; ENPLAYERS[id] = ENPLAYERS[id] === false ? true : false; enLearn(); });
@@ -1178,7 +1182,7 @@ const BOARD_KIND = { post: "📝 글", memo: "🗒 메모", notice: "📢 공지
 const boardKind = (k) => BOARD_KIND[k] || k;
 const fmtTime = (iso) => (iso || "").replace("T", " ").slice(0, 16);
 // 설정값(줄간격) 전역 캐시
-let _cfg = { pa_line_height: 1.6, bd_line_height: 1.6 };
+let _cfg = { pa_line_height: 1.6, bd_line_height: 1.6, en_line_height: 1.8 };
 async function loadCfg() { try { const s = await api("/settings"); _cfg = { ..._cfg, ...s }; } catch (e) {} }
 const lhOf = (v) => (v || 1.6).toString().replace(/[^0-9.]/g, "") || "1.6";
 // 브라우저 TTS 폴백 — 서버 TTS 음성이 없을 때도 읽어준다(AI가 읽어주기).
@@ -1440,6 +1444,11 @@ async function viewSettings() {
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <h3>영어 · LLM (사전·번역·OCR 번역·그림설명)</h3>
+      <div class="row" style="margin-top:8px"><span class="muted">본문 줄간격</span>
+        <input id="setEnLh" type="number" step="0.1" min="1.0" max="3.0" value="${st.en_line_height || 1.8}" style="width:90px" />
+        <button class="primary" id="setEnLhSave">저장</button></div>
+      <div class="muted" style="margin-top:6px">영어 따라 읽기·단어 학습의 본문 줄간격(1.0~3.0). 기본 1.8.</div>
+      <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <div class="muted">단어 사전(한↔영), 자료관리 OCR 후 <b>영→한 번역</b>, 그림 보고 말하기 <b>단계별 설명</b>에 사용합니다.</div>
       <div class="row" style="margin-top:8px"><span class="muted">LLM 엔진</span>
         <select id="setLlmEng" style="width:240px">
@@ -1465,6 +1474,11 @@ async function viewSettings() {
       await _putSettings(pl);
       $("#setMsg").textContent = "저장했습니다.";
       viewSettings();
+    };
+    $("#setOcrSave") = null;
+    $("#setEnLhSave").onclick = async () => {
+      await _putSettings({ en_line_height: parseFloat($("#setEnLh").value) });
+      $("#setMsg").textContent = "저장했습니다.";
     };
     $("#setEngSave").onclick = async () => {
       const pl = { english_pron_engine: $("#setPronEng").value, azure_speech_region: $("#setAzRegion").value.trim() };

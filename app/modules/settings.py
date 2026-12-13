@@ -66,6 +66,17 @@ def bd_line_height() -> float:
     return _lh("bd_line_height")
 
 
+def en_line_height() -> float:
+    return _lh_en("en_line_height", 1.8)
+
+
+def _lh_en(key: str, default: float) -> float:
+    try:
+        return float(_get(key) or default)
+    except Exception:  # noqa: BLE001
+        return default
+
+
 # ── 영어 음성(말하기 평가) 설정 ──────────────────
 def english_pron_engine() -> str:
     """발음평가 엔진: 'none' | 'azure'(Azure Speech·월 5시간 무료).
@@ -104,6 +115,7 @@ def get_settings():
     """설정 조회(비밀값은 제외 — 키는 존재 여부만). 프론트 공용."""
     return {"sync_minutes": sync_minutes(), "board_authors": board_authors(),
             "pa_line_height": pa_line_height(), "bd_line_height": bd_line_height(),
+            "en_line_height": en_line_height(),
             "english_pron_engine": english_pron_engine(),
             "azure_speech_region": azure_region(),
             "azure_key_set": bool(_azure_key()),
@@ -138,7 +150,7 @@ def update_settings(payload: dict):
         _set("board_authors", json.dumps(authors, ensure_ascii=False))
         changed["board_authors"] = authors
 
-    for key in ("pa_line_height", "bd_line_height"):
+    for key in ("pa_line_height", "bd_line_height", "en_line_height"):
         if key in payload:
             try:
                 v = round(float(payload[key]), 2)

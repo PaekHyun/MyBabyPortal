@@ -6,6 +6,30 @@
 """
 from __future__ import annotations
 
+import re
+import textwrap
+
+
+def merge_lines(raw: str, width: int = 88) -> str:
+    """OCR이 조각조각 잡은 줄들을 자연스러운 문장으로 병합.
+
+    - 조각들을 공백으로 이어 붙인다.
+    - 문장 끝(.!?) 뒤에 따옴표/대문자가 오면 문단을 나눈다.
+    - 각 문단을 width(기본 88자)에 맞춰 단어 단위로 줄바꿈.
+    """
+    lines = [ln.strip() for ln in (raw or "").splitlines() if ln.strip()]
+    if not lines:
+        return ""
+    text = re.sub(r"\s+", " ", " ".join(lines))
+    # 문장 경계: .!? (+닫는 따옴표) 뒤에 공백+["'A-Z] → 문단 분리
+    text = re.sub(r'([.!?]["\u201d]?)\s+(?=["\'A-Z])', r"\1\n", text)
+    out = []
+    for para in text.split("\n"):
+        para = para.strip()
+        if para:
+            out.append("\n".join(textwrap.wrap(para, width=width)))
+    return "\n".join(out)
+
 
 def _ocr_paddle(path: str, lang: str = "en") -> str:
     from paddleocr import PaddleOCR
@@ -34,6 +58,6 @@ def available() -> bool:
 
 
 def ocr_image(path: str, lang: str = "eng") -> str:
-    """사진 → 텍스트(PaddleOCR). 텍스트가 없으면 빈 문자열."""
+    """사진 → 텍스트(PaddleOCR). 줄들을 자연스러운 문장으로 병합해 반환."""
     txt = _ocr_paddle(path, "en" if lang.startswith("eng") else lang)
-    return (txt or "").strip()
+    return merge_lines(txt or "")
