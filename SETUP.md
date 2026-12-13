@@ -246,6 +246,9 @@ python -c "import cv2; print('cv2', cv2.__version__)"
   - **CPU**: `pip install -r requirements-ocr-cpu.txt`
   - **GPU(NVIDIA/CUDA)**: `pip install -r requirements-ocr-gpu.txt` — 파일 안의 `cu126` 인덱스를 **PC CUDA에 맞게** 수정(확인: `nvidia-smi`)
 - 설치 후 **첫 OCR 호출 시 모델을 내려받습니다**(인터넷 필요).
+- **모델은 프로세스당 1회만 로드됩니다**(startup 시 캐시) — 매 요청마다 재로딩하지 않습니다.
+  - 그래서 첫 OCR만 몇 초 느리고, 이후에는 빠릅니다. 로그에 `Model files already exist. Using cached files.` 가 **OCR 건마다 보이면 비정상** — 서버를 재시작(코드 업데이트 후)하세요.
+  - 모델이 `%USERPROFILE%\.paddlex\official_models\` 에 캐시됩니다. 재다운로드를 원할 때만 그 폴더를 지웁니다.
 - **미설치면 OCR 없이 동작**(그림만 저장) → 이후 설치 후 [재처리].
 - 설정(⚙️→영어)에는 엔진 선택이 없습니다(설치 여부만 참고).
 

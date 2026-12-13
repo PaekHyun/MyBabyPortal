@@ -2,12 +2,22 @@
 
 - GPU/CPU는 **설치 시** 선택한다: CPU=`paddlepaddle`, GPU=`paddlepaddle-gpu`(동시 설치 불가).
 - 미설치면 OCR 불가(그림만 저장). 설치 안내는 SETUP.md §12 / requirements.txt 참고.
-- 참조 구현: snap2read_v2/server.py 의 _ocr_paddle() 을 포털용으로 단순화.
+- 모델은 **프로세스당 1회만 로드**(캐시)한다. 매 요청마다 재로딩하지 않는다.
+- 참조 구현: snap2read_v2/server.py 의 _ocr_paddle()/ocr_image().
 """
 from __future__ import annotations
 
+import os
 import re
 import textwrap
+import threading
+
+# PaddleOCR 3.x: 매 호출마다 모델 소스 연결 체크로 수 초 지연 → 생략(캐시된 모델 사용)
+os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
+
+# 프로세스당 1회 생성한 PaddleOCR 엔진 캐시(lang 별). 동시 요청 시 중복 로딩 방지 락.
+_ENGINES: dict = {}
+_LOCK = threading.Lock()
 
 
 def merge_lines(raw: str, width: int = 88) -> str:
@@ -31,9 +41,21 @@ def merge_lines(raw: str, width: int = 88) -> str:
     return "\n".join(out)
 
 
+def _get_engine(lang: str = "en"):
+    """PaddleOCR 엔진을 lang 별로 1회만 생성해 재사용(모델 재로딩 방지)."""
+    if lang in _ENGINES:
+        return _ENGINES[lang]
+    with _LOCK:
+        if lang in _ENGINES:            # 다른 스레드가 먼저 만들었으면 재사용
+            return _ENGINES[lang]
+        from paddleocr import PaddleOCR
+        eng = PaddleOCR(use_textline_orientation=True, lang=lang, use_doc_unwarping=False, enable_mkldnn=False)
+        _ENGINES[lang] = eng
+        return eng
+
+
 def _ocr_paddle(path: str, lang: str = "en") -> str:
-    from paddleocr import PaddleOCR
-    eng = PaddleOCR(use_textline_orientation=True, lang=lang, use_doc_unwarping=False, enable_mkldnn=False)
+    eng = _get_engine(lang)
     try:
         result = eng.predict(path)
         lines = []
