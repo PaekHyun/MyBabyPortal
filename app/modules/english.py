@@ -12,6 +12,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from .. import config, db, llm, ocr, utils
+from . import settings
 
 router = APIRouter(prefix="/api/v1/english", tags=["english"])
 
@@ -195,10 +196,20 @@ def describe_all(pid: int):
     return {"ok": True, "levels": out, "done": ok}
 
 
-def _process_page(pid: int, kind: str = "read", describe: bool = False) -> dict:
+def _tts_voice_name() -> str:
+    return "en-US-GuyNeural" if settings.en_tts_voice() == "male" else "en-US-AriaNeural"
+
+
+def _tts_rate_str() -> str:
+    pct = int(round((settings.en_tts_rate() - 1) * 100))
+    return f"{pct:+d}%"
+
+
+def _process_page(pid: int, kind: str = "read", describe: bool = False, force: bool = False) -> dict:
     """페이지 후처리.
 
     - read(따라 읽기): OCR(영어 추출) → LLM 번역(영→한) → TTS 서버 생성(있으면).
+      force=True 면 번역·TTS를 다시 생성(텍스트 수정 후).
     - picture(그림): describe=true 면 1~5단계 AI 설명 생성.
     """
     row = db.query_one("SELECT * FROM english_pages WHERE id=?", (pid,))
@@ -207,20 +218,23 @@ def _process_page(pid: int, kind: str = "read", describe: bool = False) -> dict:
     out: dict = {"id": pid}
     if kind == "read":
         img = row["image_path"]
-        en = row["ocr_text"] or ""
+        en = "" if force else (row["ocr_text"] or "")
         if img and not en:
             try:
                 en = ocr.ocr_image(str(utils.abs_path(img))) or ""
             except Exception:  # noqa: BLE001
                 en = ""
-        ko = row["translation"] or (llm.translate_en_to_ko(en) if en else "")
+        en = en or (row["ocr_text"] or "")
+        ko = "" if force else (row["translation"] or "")
+        if not ko and en:
+            ko = llm.translate_en_to_ko(en)
         with db.tx() as c:
             c.execute("UPDATE english_pages SET ocr_text=?, text_en=?, translation=? WHERE id=?", (en, en, ko, pid))
         out.update({"ocr_text": en, "translation": ko})
-        if en and not row["audio_path"]:
+        if en and (force or not row["audio_path"]):
             meta = utils.save_upload("english-tts", f"p{pid}.mp3", b"", str(pid))
             ap = str(utils.abs_path(meta["rel_path"]))
-            if _tts_edge_sync(en, ap):
+            if _tts_edge_sync(en, ap, voice=_tts_voice_name(), rate=_tts_rate_str()):
                 with db.tx() as c:
                     c.execute("UPDATE english_pages SET audio_path=? WHERE id=?", (meta["rel_path"], pid))
                 out["audio"] = True
@@ -279,12 +293,12 @@ def get_page_image(pid: int):
 
 
 @router.post("/pages/{pid}/process")
-def process_page(pid: int):
-    """페이지 수동 재처리 — read: OCR→번역→TTS / picture: 1~5단계 설명."""
+def process_page(pid: int, force: bool = False):
+    """페이지 수동 재처리 — read: OCR→번역→TTS / picture: 1~5단계 설명. force=텍스트 수정 후 재생성."""
     row = db.query_one("SELECT kind FROM english_pages WHERE id=?", (pid,))
     if not row:
         raise HTTPException(404, "page not found")
-    return {"ok": True, "result": _process_page(pid, kind=row["kind"] or "read", describe=(row["kind"] == "picture"))}
+    return {"ok": True, "result": _process_page(pid, kind=row["kind"] or "read", describe=(row["kind"] == "picture"), force=force)}
 
 
 @router.delete("/pages/{pid}")

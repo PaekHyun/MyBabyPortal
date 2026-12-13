@@ -1012,9 +1012,8 @@ async function enPages(st) {
           <div class="row" style="margin-top:10px">
             <button class="ghost" id="enPlayBtn">🔊 AI가 읽어주기</button>
             <span class="muted">속도</span>
-            <select id="enRate" style="width:90px">
-              <option value="0.5">0.5×</option><option value="0.75">0.75×</option>
-              <option value="1" selected>1.0×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select>
+            <select id="enRate">
+              <option value="0.8">0.8×</option><option value="1" ${Number(_cfg.en_tts_rate || 1.25) === 1 ? "selected" : ""}>1.0×</option><option value="1.25" ${Number(_cfg.en_tts_rate || 1.25) === 1.25 ? "selected" : ""}>1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option></select>
             ${ENMODE === "picture" ? `<span class="muted">단계</span>
               <select id="enLevel" style="width:96px">${[1, 2, 3, 4, 5].map((l) => `<option value="${l}" ${ENLEVEL === l ? "selected" : ""}>${l}단계</option>`).join("")}</select>
               <span class="muted">${LEVEL_HINT[ENLEVEL]}</span>` : ""}
@@ -1037,7 +1036,13 @@ async function enPages(st) {
     loadPictureDesc(p, stage);
   } else {
     stage.innerHTML = img + `<div class="kid-cover" style="font-size:20px;line-height:${lhOf(_cfg.en_line_height)}">${nl2br(p.ocr_text || "(빈 페이지)")}</div>` +
-      `<div class="muted" style="margin-top:4px">${nl2br(p.translation || "")}</div>`;
+      `<div class="muted" style="margin-top:4px">${nl2br(p.translation || "")}</div>` +
+      `<div class="row" style="margin-top:8px"><button class="ghost" id="enEditTxt">✏ 텍스트 수정</button>` +
+      `<button class="ghost" id="enRedo">🔁 다시 번역·읽기</button></div>` +
+      `<div id="enEdit" style="display:none;margin-top:8px"><textarea id="enEditArea" style="width:100%;min-height:110px;font-family:inherit">${esc(p.ocr_text || "")}</textarea>` +
+      `<div class="row" style="margin-top:6px"><button class="primary" id="enEditSave">저장</button>` +
+      `<button class="primary" id="enEditSave2">저장 + 다시 번역·읽기</button>` +
+      `<button class="ghost" id="enEditCancel">취소</button></div><div class="muted" id="enEditMsg"></div></div>`;
   }
   body.querySelectorAll("[data-src]").forEach((b) => b.onclick = () => { const id = b.dataset.src; ENPLAYERS[id] = ENPLAYERS[id] === false ? true : false; enLearn(); });
   body.querySelectorAll("[data-book]").forEach((b) => b.onclick = () => {
@@ -1048,16 +1053,39 @@ async function enPages(st) {
   $("#enPrev").onclick = () => { ENPAGE--; enLearn(); };
   $("#enNext").onclick = () => { ENPAGE++; enLearn(); };
   $("#enPlayBtn").onclick = async () => {
-    const rate = parseFloat($("#enRate").value) || 1;
+    const base = Number(_cfg.en_tts_rate || 1.25);          // 기본 속도
+    const rate = (parseFloat($("#enRate").value) || base) / base;   // 1.0× → 기본의 1/1.25
+    const voice = _cfg.en_tts_voice === "male" ? "male" : "female";
     if (ENMODE === "picture") {
       const d = await getPictureDesc(p.id, ENLEVEL);   // 캐시/생성
       const box = stage.querySelector("#enPicText");
       if (d && box) box.innerHTML = d.text_en ? `<div class="kid-cover" style="font-size:20px;line-height:1.6">${nl2br(d.text_en)}</div>` + (d.text_ko ? `<div class="muted" style="margin-top:4px">${nl2br(d.text_ko)}</div>` : "") + `<div class="muted" style="margin-top:4px">${d.cached ? "저장된 설명(캐시)" : "AI가 생성해 저장함"}</div>` : "";
-      if (d && d.text_en) { speakText(d.text_en, rate); return; }
+      if (d && d.text_en) { speakText(d.text_en, rate, voice); return; }
     }
-    const a = new Audio(`${API}/english/pages/${p.id}/audio?rate=${rate}&level=${ENLEVEL}`);
-    a.play().catch(() => speakText(p.ocr_text || "", rate));
+    const a = new Audio(`${API}/english/pages/${p.id}/audio`);
+    a.playbackRate = rate;
+    a.play().catch(() => speakText(p.ocr_text || "", rate, voice));
   };
+  if ($("#enEditTxt")) {
+    const msg = () => stage.querySelector("#enEditMsg");
+    $("#enEditTxt").onclick = () => { const box = $("#enEdit"); box.style.display = box.style.display === "none" ? "block" : "none"; };
+    $("#enEditCancel").onclick = () => { $("#enEdit").style.display = "none"; };
+    $("#enEditSave").onclick = async () => {
+      await api(`/english/pages/${p.id}`, { method: "PATCH", body: JSON.stringify({ ocr_text: $("#enEditArea").value }) });
+      msg().textContent = "저장했습니다."; enLearn();
+    };
+    $("#enEditSave2").onclick = async () => {
+      msg().textContent = "저장 후 번역·읽기 생성 중…";
+      await api(`/english/pages/${p.id}`, { method: "PATCH", body: JSON.stringify({ ocr_text: $("#enEditArea").value }) });
+      await api(`/english/pages/${p.id}/process?force=true`, { method: "POST" }).catch(() => {});
+      enLearn();
+    };
+    $("#enRedo").onclick = async () => {
+      msg().textContent = "번역·읽기 다시 생성 중…";
+      await api(`/english/pages/${p.id}/process?force=true`, { method: "POST" }).catch(() => {});
+      enLearn();
+    };
+  }
   if ($("#enLevel")) $("#enLevel").onchange = (ev) => { ENLEVEL = parseInt(ev.target.value, 10); enLearn(); };
   $("#enRecBtn").onclick = () => {
     $("#enResult").innerHTML = ENMODE === "picture"
@@ -1186,13 +1214,19 @@ let _cfg = { pa_line_height: 1.6, bd_line_height: 1.6, en_line_height: 1.8 };
 async function loadCfg() { try { const s = await api("/settings"); _cfg = { ..._cfg, ...s }; } catch (e) {} }
 const lhOf = (v) => (v || 1.6).toString().replace(/[^0-9.]/g, "") || "1.6";
 // 브라우저 TTS 폴백 — 서버 TTS 음성이 없을 때도 읽어준다(AI가 읽어주기).
-function speakText(text, rate) {
+function speakText(text, rate, voice) {
   try {
     const s = (text || "").replace(/\s+/g, " ").trim();
     if (!s || !window.speechSynthesis) return;
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(s);
-    u.lang = "en-US"; u.rate = rate || 1;
+    u.lang = "en-US"; u.rate = Math.max(0.1, rate || 1);
+    try {
+      const want = voice === "male" ? /male|guy|david|mark|george|fred|daniel|james/i : /female|zira|samantha|victoria|susan|aria|jenny|heami|sunhi/i;
+      const vs = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang));
+      const pick = vs.find((v) => want.test(v.name));
+      if (pick) u.voice = pick;
+    } catch (e) {}
     speechSynthesis.speak(u);
   } catch (e) {}
 }
@@ -1449,6 +1483,17 @@ async function viewSettings() {
         <button class="primary" id="setEnLhSave">저장</button></div>
       <div class="muted" style="margin-top:6px">영어 따라 읽기·단어 학습의 본문 줄간격(1.0~3.0). 기본 1.8.</div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
+      <h3>영어 · 읽어주기(TTS)</h3>
+      <div class="row"><span class="muted">목소리</span>
+        <select id="setVoice" style="width:160px">
+          <option value="female" ${st.en_tts_voice !== "male" ? "selected" : ""}>여자 목소리 (기본)</option>
+          <option value="male" ${st.en_tts_voice === "male" ? "selected" : ""}>남자 목소리</option>
+        </select>
+        <span class="muted">기본 속도</span>
+        <select id="setTtsRate" style="width:120px">${[1, 1.25, 1.5].map((r) => `<option value="${r}" ${Number(st.en_tts_rate || 1.25) === r ? "selected" : ""}>${r}×</option>`).join("")}</select>
+        <button class="primary" id="setVoiceSave">저장</button></div>
+      <div class="muted" style="margin-top:6px">기본 속도 1.25× — 따라 읽기에서 1.0×를 골라도 실제 재생은 그보다 <b>느리게(÷1.25)</b> 재생됩니다(배속 기준이 1.25×). 서버 TTS(edge-tts)·브라우저 TTS 모두 적용.</div>
+      <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <div class="muted">단어 사전(한↔영), 자료관리 OCR 후 <b>영→한 번역</b>, 그림 보고 말하기 <b>단계별 설명</b>에 사용합니다.</div>
       <div class="row" style="margin-top:8px"><span class="muted">LLM 엔진</span>
         <select id="setLlmEng" style="width:240px">
@@ -1478,6 +1523,10 @@ async function viewSettings() {
     $("#setOcrSave") = null;
     $("#setEnLhSave").onclick = async () => {
       await _putSettings({ en_line_height: parseFloat($("#setEnLh").value) });
+      $("#setMsg").textContent = "저장했습니다.";
+    };
+    $("#setVoiceSave").onclick = async () => {
+      await _putSettings({ en_tts_voice: $("#setVoice").value, en_tts_rate: parseFloat($("#setTtsRate").value) });
       $("#setMsg").textContent = "저장했습니다.";
     };
     $("#setEngSave").onclick = async () => {

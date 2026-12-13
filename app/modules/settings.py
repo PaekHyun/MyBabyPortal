@@ -27,6 +27,17 @@ def _set(key: str, value: str) -> None:
                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
 
 
+def en_tts_voice() -> str:
+    return _get("en_tts_voice", "female") or "female"
+
+
+def en_tts_rate() -> float:
+    try:
+        return float(_get("en_tts_rate", "1.25"))
+    except Exception:  # noqa: BLE001
+        return 1.25
+
+
 def _has(mod: str) -> bool:
     import importlib.util
     try:
@@ -116,6 +127,7 @@ def get_settings():
     return {"sync_minutes": sync_minutes(), "board_authors": board_authors(),
             "pa_line_height": pa_line_height(), "bd_line_height": bd_line_height(),
             "en_line_height": en_line_height(),
+            "en_tts_voice": en_tts_voice(), "en_tts_rate": en_tts_rate(),
             "english_pron_engine": english_pron_engine(),
             "azure_speech_region": azure_region(),
             "azure_key_set": bool(_azure_key()),
@@ -162,6 +174,17 @@ def update_settings(payload: dict):
             changed[key] = v
 
     # 영어 — LLM(사전·번역) 엔진·키
+    if "en_tts_voice" in payload:
+        v = str(payload["en_tts_voice"] or "female").lower()
+        if v not in ("female", "male"):
+            raise HTTPException(400, "TTS 음성은 female/male")
+        _set("en_tts_voice", v); changed["en_tts_voice"] = v
+    if "en_tts_rate" in payload:
+        try:
+            r = max(0.5, min(2.0, float(payload["en_tts_rate"])))
+            _set("en_tts_rate", str(r)); changed["en_tts_rate"] = r
+        except Exception:  # noqa: BLE001
+            raise HTTPException(400, "TTS 속도가 올바르지 않습니다")
     if "english_llm_engine" in payload:
         eng = str(payload["english_llm_engine"] or "none").lower()
         if eng not in ("none", "groq", "openai", "gemini", "ollama"):
