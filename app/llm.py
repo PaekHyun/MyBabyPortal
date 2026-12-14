@@ -22,28 +22,46 @@ def _get(key: str, default: str | None = None) -> str | None:
 
 
 def llm_config() -> dict:
-    """1단계 설정(하위호환). 여러 단계는 llm_stages() 사용."""
+    """1순위 공통 설정(하위호환). 여러 단계·용도는 llm_stages(scope) 사용."""
     return _stage_cfg(1)
 
 
-def _stage_cfg(n: int) -> dict:
+def _stage_cfg(n: int, scope: str = "common") -> dict:
     """n단계(1~3) LLM 설정.
 
-    - 1단계: 기존 키(DB `llm_*`) 또는 파일 `llm` 섹션.
-    - 2·3단계: DB `*2`/`*3` 또는 파일 `llm2`/`llm3` 섹션(설정 화면 입력이 우선).
+    - scope='read'|'picture' 우선: DB `llm_{scope}_*`, 파일 `llm_{scope}`/`llm_{scope}2/3`.
+      (용도별 engine이 none/빈값이면 아래 공통으로 폴백)
+    - 공통(scope='common'): 기존 키(DB `llm_*`/`english_llm_engine`, 파일 `llm`/`llm2/3`).
+    - 우선순위: 설정 화면(DB) > 파일. 단, DB 값이 'none'/빈값이면 파일을 사용한다.
     """
     from . import config
     f = config.load_keys()
+    s = "" if n == 1 else str(n)
+    if scope in ("read", "picture"):
+        sec = f.get(f"llm_{scope}{s}") or {}
+        dbeng = _get(f"llm_{scope}_engine{s}")
+        eng = (dbeng if dbeng and dbeng.lower() != "none" else "") or sec.get("engine") or ""
+        if eng and eng.lower() != "none":
+            base = (_get(f"llm_{scope}_base_url{s}") or sec.get("base_url")
+                    or sec.get("_ollama_base_url") or sec.get("_base_url") or "")
+            return {"engine": eng.lower(),
+                    "api_key": _get(f"llm_{scope}_api_key{s}") or sec.get("api_key") or "",
+                    "base_url": base,
+                    "model": _get(f"llm_{scope}_model{s}") or sec.get("model") or ""}
+    # 공통(fallback)
     if n == 1:
         lf = f.get("llm") or {}
+        dbeng = _get("english_llm_engine")
+        eng = (dbeng if dbeng and dbeng.lower() != "none" else "") or lf.get("engine") or "none"
         base = _get("llm_base_url") or lf.get("base_url") or lf.get("_ollama_base_url") or lf.get("_base_url") or ""
-        return {"engine": (_get("english_llm_engine") or lf.get("engine") or "none").lower(),
+        return {"engine": eng.lower(),
                 "api_key": _get("llm_api_key") or lf.get("api_key") or "",
                 "base_url": base, "model": _get("llm_model") or lf.get("model") or ""}
-    s = str(n)
     lf = f.get("llm" + s) or {}
+    dbeng = _get("english_llm_engine" + s)
+    eng = (dbeng if dbeng and dbeng.lower() != "none" else "") or lf.get("engine") or "none"
     base = _get("llm_base_url" + s) or lf.get("base_url") or lf.get("_ollama_base_url") or lf.get("_base_url") or ""
-    return {"engine": (_get("english_llm_engine" + s) or lf.get("engine") or "none").lower(),
+    return {"engine": eng.lower(),
             "api_key": _get("llm_api_key" + s) or lf.get("api_key") or "",
             "base_url": base,
             "model": _get("llm_model" + s) or lf.get("model") or ""}
@@ -59,18 +77,18 @@ def _stage_usable(c: dict) -> bool:
     return bool(c["api_key"])
 
 
-def llm_stages() -> list[dict]:
-    """사용 가능한 단계를 1→2→3 순서로 반환(폴백 체인)."""
+def llm_stages(scope: str = "common") -> list[dict]:
+    """용도별(read/picture/common) 사용 가능한 단계를 1→2→3 순서로 반환(폴백 체인)."""
     out = []
     for n in (1, 2, 3):
-        c = _stage_cfg(n)
+        c = _stage_cfg(n, scope)
         if _stage_usable(c):
             out.append(c)
     return out
 
 
-def is_available() -> bool:
-    return bool(llm_stages())
+def is_available(scope: str = "common") -> bool:
+    return bool(llm_stages(scope))
 
 
 def has_korean(text: str) -> bool:
@@ -142,9 +160,14 @@ def _call_engine(c: dict, system: str, user: str) -> str:
     raise RuntimeError("지원하지 않는 LLM 엔진")
 
 
-def _call(system: str, user: str) -> str:
-    """사용 가능한 단계를 1→2→3 순서로 시도. 모두 실패하면 마지막 예외를 올린다."""
-    stages = llm_stages()
+def _call(system: str, user: str, scope: str = "common") -> str:
+    """사용 가능한 단계를 1→2→3 순서로 시도. 모두 실패하면 마지막 예외를 올린다.
+
+    scope='read'(따라읽기·번역) / 'picture'(그림 설명) — 용도별 설정, 없으면 공통 폴백.
+    """
+    stages = llm_stages(scope)
+    if not stages:
+        stages = llm_stages("common")
     if not stages:
         raise RuntimeError("LLM 미설정")
     last = None
@@ -165,11 +188,11 @@ def lookup(term: str) -> dict:
     term = (term or "").strip()
     if not term:
         return {"ok": False, "reason": "empty"}
-    if not is_available():
+    if not is_available("read"):
         return {"ok": False, "reason": "no_llm"}
     sys, user = _prompt(term)
     try:
-        data = _extract_json(_call(sys, user))
+        data = _extract_json(_call(sys, user, "read"))
         entries = data.get("entries") or []
         return {"ok": True, "source": llm_config()["engine"], "term": term, "entries": entries}
     except Exception as ex:  # noqa: BLE001
@@ -184,7 +207,7 @@ def describe_picture(base: str, level: int) -> dict:
     base = (base or "").strip()
     if not base:
         return {"ok": False, "reason": "empty"}
-    if not is_available():
+    if not is_available("picture"):
         c0 = llm_config()
         print(f"[describe] LLM 미설정/불가(engine={c0['engine'] or 'none'}) → 단계 생성 건너뜀")
         return {"ok": False, "reason": "no_llm"}
@@ -195,7 +218,7 @@ def describe_picture(base: str, level: int) -> dict:
            "Return ONLY compact JSON: {\"text_en\":\"...\",\"text_ko\":\"...\"}. "
            f"Target level {level}: {pretty.get(level, pretty[3])}.")
     try:
-        data = _extract_json(_call(sys, f"picture: {base[:400]}"))
+        data = _extract_json(_call(sys, f"picture: {base[:400]}", "picture"))
         print(f"[describe] level={level} OK")
         return {"ok": True, "text_en": data.get("text_en", ""), "text_ko": data.get("text_ko", "")}
     except Exception as ex:  # noqa: BLE001
@@ -208,13 +231,13 @@ def translate_en_to_ko(text: str) -> str:
     if not t:
         return ""
     c = llm_config()
-    if not is_available():
+    if not is_available("read"):
         print(f"[translate] LLM 미설정/불가(engine={c['engine'] or 'none'}, base={c['base_url'] or '-'}) → 번역 건너뜀")
         return ""
     sys = ("You translate English children's book text into natural Korean. "
            "Return ONLY the Korean translation. No notes, no English, no quoting.")
     try:
-        out = (_call(sys, t) or "").strip()
+        out = (_call(sys, t, "read") or "").strip()
         print(f"[translate] {c['engine']} OK ({len(t)}→{len(out)}자)")
         return out
     except Exception as e:  # noqa: BLE001

@@ -131,6 +131,20 @@ def en_wrap_pages() -> bool:
     return (_get("en_wrap_pages") or "0") == "1"
 
 
+def _llm_scope_view(scope: str) -> dict:
+    """용도별(read/picture) 1·2·3순위 LLM 표시용 (GET /settings)."""
+    from .. import llm
+    out = {}
+    for n in (1, 2, 3):
+        s = "" if n == 1 else str(n)
+        c = llm._stage_cfg(n, scope)
+        out[f"llm_{scope}_engine{s}"] = c["engine"]
+        out[f"llm_{scope}_key_set{s}"] = bool(c["api_key"])
+        out[f"llm_{scope}_base_url{s}"] = c["base_url"]
+        out[f"llm_{scope}_model{s}"] = c["model"]
+    return out
+
+
 @router.get("")
 def get_settings():
     """설정 조회(비밀값은 제외 — 키는 존재 여부만). 프론트 공용."""
@@ -152,6 +166,7 @@ def get_settings():
             "llm_base_url2": llm._stage_cfg(2)["base_url"], "llm_model2": llm._stage_cfg(2)["model"],
             "llm_engine3": llm._stage_cfg(3)["engine"], "llm_key_set3": bool(llm._stage_cfg(3)["api_key"]),
             "llm_base_url3": llm._stage_cfg(3)["base_url"], "llm_model3": llm._stage_cfg(3)["model"],
+            **_llm_scope_view("read"), **_llm_scope_view("picture"),
             "llm_available": llm.is_available(),
             "ocr_paddle": _has("paddleocr")}
 
@@ -203,27 +218,28 @@ def update_settings(payload: dict):
             _set("en_tts_rate", str(r)); changed["en_tts_rate"] = r
         except Exception:  # noqa: BLE001
             raise HTTPException(400, "TTS 속도가 올바르지 않습니다")
-    # 영어 — LLM(사전·번역) 엔진·키 (1단계=기존 키, 2·3단계=접미사 2/3)
-    for sfx in ("", "2", "3"):
-        ek = "english_llm_engine" + sfx
+    # 영어 — LLM(사전·번역) 엔진·키 (공통 1·2·3 + 용도별 read/picture \u00d7 1·2·3)
+    for scope in ("", "_read", "_picture"):
+      for sfx in ("", "2", "3"):
+        ek = ("llm" + scope + "_engine" + sfx) if scope else ("english_llm_engine" + sfx)
+        if scope:
+            ek = "llm" + scope + "_engine" + sfx
         if ek in payload:
             eng = str(payload[ek] or "none").lower()
             if eng not in ("none", "groq", "openai", "gemini", "ollama"):
                 raise HTTPException(400, "지원하지 않는 LLM 엔진입니다")
             _set(ek, eng)
             changed[ek] = eng
-        kk = "llm_api_key" + sfx
+        kk = ("llm" + scope + "_api_key" + sfx) if scope else ("llm_api_key" + sfx)
         if str(payload.get(kk) or "").strip():
             _set(kk, str(payload[kk]).strip())
-            changed["llm_key_set" + sfx] = True
-        mk = "llm_model" + sfx
-        if mk in payload:
-            _set(mk, str(payload[mk] or "").strip())
-            changed[mk] = True
-        bk = "llm_base_url" + sfx
-        if bk in payload:
-            _set(bk, str(payload[bk] or "").strip())
-            changed[bk] = True
+            changed["llm_key_set" + (scope or "") + sfx] = True
+        for fld in ("model", "base_url"):
+            fk = ("llm" + scope + "_" + fld + sfx) if scope else ("llm_" + fld + sfx)
+            if fk in payload:
+                _set(fk, str(payload[fk] or "").strip())
+                changed[fk] = True
+
 
     # 영어 — 발음평가 엔진(Azure Speech Pronunciation)
     if "english_pron_engine" in payload:

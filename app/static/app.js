@@ -1528,28 +1528,56 @@ async function viewSettings() {
       <div class="muted" style="margin-top:6px">기본 속도 1.25× — 따라 읽기에서 1.0×를 골라도 실제 재생은 그보다 <b>느리게(÷1.25)</b> 재생됩니다(배속 기준이 1.25×). 서버 TTS(edge-tts)·브라우저 TTS 모두 적용.</div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <div class="muted">단어 사전(한↔영), 자료관리 OCR 후 <b>영→한 번역</b>, 그림 보고 말하기 <b>단계별 설명</b>에 사용합니다.</div>
-      <div class="muted" style="margin-top:8px">아래 <b>1·2·3순위</b>를 차례대로 시도합니다(1순위 실패 시 2순위 → 3순위). 2·3순위는 “없음”이면 건너뜁니다.</div>
-      ${[1, 2, 3].map((n) => {
-        const s = n === 1 ? "" : String(n);
-        const eng = st["llm_engine" + s] || "none";
-        return `<div class="row" style="margin-top:8px"><span class="muted" style="width:56px">${n}순위</span>
-        <select id="setLlmEng${s}" style="width:220px">${[["none","없음"],["groq","Groq (무료)"],["gemini","Google Gemini"],["openai","OpenAI 호환(자체 서버·유료)"],["ollama","Ollama(로컬/원격)"]].map(([v,l]) => `<option value="${v}" ${eng === v ? "selected" : ""}>${l}</option>`).join("")}</select>
-        <input id="setLlmKey${s}" type="password" style="width:150px" placeholder="${(n === 1 ? st.llm_key_set : st["llm_key_set" + s]) ? "키 설정됨" : "API 키"}" />
-        <input id="setLlmModel${s}" style="width:130px" placeholder="모델(선택)" value="${esc(st["llm_model" + s] || "")}" /></div>
-        <div class="row" style="margin-top:4px"><span style="width:56px"></span><input id="setLlmBase${s}" class="grow" placeholder="base_url(선택) 예: http://166.79.26.88:8000/v1" value="${esc(st["llm_base_url" + s] || "")}" /></div>`;
-      }).join("")}
-      <div class="muted" style="margin-top:6px">예시 · 자체 서버(OpenAI 호환): base_url <code>http://166.79.26.88:8000/v1</code>, 키 불필요 · Groq/Gemini: 키만 · Ollama(네이티브): base_url <code>http://&lt;host&gt;:11434</code></div>
+      <div class="muted" style="margin-top:8px">용도를 골라 순위(1·2·3)별 LLM을 지정합니다. 1순위 실패 시 2→3순위로 자동 시도합니다. 용도별 엔진이 “없음”이면 아래 <b>공통</b>을 씁니다.</div>
+      <div class="row" style="margin-top:8px" id="llmScopeTabs"></div>
+      <div id="llmScopeBody"></div>
       <div class="row" style="margin-top:8px"><button class="primary" id="setLlmSave">LLM 설정 저장</button>
         <span class="muted">${st.llm_available ? "✅ 사용 가능" : "키/엔진 미설정"}</span></div>
       <div id="setMsg" class="muted" style="margin-top:8px"></div></div>`;
+    // ── LLM 용도별 탭(공통/따라읽기/그림보고말하기) × 3순위 ──
+    let llmScope = window._llmScope || "common";
+    const _engSel = (idv, eng) => `<select id="${idv}" style="width:210px">${[["none","없음"],["groq","Groq (무료)"],["gemini","Google Gemini"],["openai","OpenAI 호환(자체 서버)"],["ollama","Ollama(로컬/원격)"]].map(([v,l]) => `<option value="${v}" ${eng === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+    async function renderLlmScope() {
+      const tabs = $("#llmScopeTabs");
+      tabs.innerHTML = "";
+      for (const [k, label] of [["common","공통"],["read","📖 따라읽기(번역)"],["picture","🖼 그림보고 말하기"]]) {
+        const b = el(`<button class="${k === llmScope ? "active" : ""}">${label}</button>`);
+        b.onclick = () => { llmScope = k; window._llmScope = k; renderLlmScope(); };
+        tabs.appendChild(b);
+      }
+      const pre = llmScope === "common" ? "" : "llm_" + llmScope + "_";
+      const engKey = (s) => llmScope === "common" ? ("llm_engine" + s) : (pre + "engine" + s);
+      const keyKey = (s) => llmScope === "common" ? ("llm_key_set" + s) : (pre + "key_set" + s);
+      const mdlKey = (s) => llmScope === "common" ? ("llm_model" + s) : (pre + "model" + s);
+      const basKey = (s) => llmScope === "common" ? ("llm_base_url" + s) : (pre + "base_url" + s);
+      const post = llmScope === "common" ? "" : "_" + llmScope;
+      const rows = [1, 2, 3].map((n) => {
+        const s = n === 1 ? "" : String(n);
+        return `<div class="row" style="margin-top:8px"><span class="muted" style="width:56px">${n}순위</span>
+          ${_engSel("setLlmEng" + post + s, st[engKey(s)] || "none")}
+          <input id="setLlmKey${post}${s}" type="password" style="width:140px" placeholder="${st[keyKey(s)] ? "키 설정됨" : "API 키"}" />
+          <input id="setLlmModel${post}${s}" style="width:120px" placeholder="모델(선택)" value="${esc(st[mdlKey(s)] || "")}" /></div>
+          <div class="row" style="margin-top:4px"><span style="width:56px"></span><input id="setLlmBase${post}${s}" class="grow" placeholder="base_url(선택) 예: http://166.79.26.88:8000/v1" value="${esc(st[basKey(s)] || "")}" /></div>`;
+      }).join("");
+      const note = llmScope === "common" ? "이 설정은 모든 용도의 기본입니다."
+        : ("이 용도만 다른 LLM을 쓰려면 엔진을 고르세요. <b>없음</b>이면 공통을 사용합니다.");
+      $("#llmScopeBody").innerHTML = `<div class="muted" style="margin-top:4px">${note}</div>` + rows +
+        `<div class="muted" style="margin-top:6px">예시 · 자체 서버(OpenAI 호환): base_url <code>http://166.79.26.88:8000/v1</code>, 키 불필요 · Groq/Gemini: 키만 · Ollama(네이티브): base_url <code>http://&lt;host&gt;:11434</code></div>`;
+    }
+    renderLlmScope();
     $("#setLlmSave").onclick = async () => {
       const pl = {};
+      const post = llmScope === "common" ? "" : "_" + llmScope;
       for (const n of [1, 2, 3]) {
         const s = n === 1 ? "" : String(n);
-        pl["english_llm_engine" + s] = $("#setLlmEng" + s).value;
-        const k = $("#setLlmKey" + s).value.trim(); if (k) pl["llm_api_key" + s] = k;
-        pl["llm_model" + s] = $("#setLlmModel" + s).value.trim();
-        pl["llm_base_url" + s] = $("#setLlmBase" + s).value.trim();
+        const ek = llmScope === "common" ? ("english_llm_engine" + s) : ("llm" + post + "_engine" + s);
+        const kk = "llm" + post + "_api_key" + s;
+        const mk = "llm" + post + "_model" + s;
+        const bk = "llm" + post + "_base_url" + s;
+        pl[ek] = $("#setLlmEng" + post + s).value;
+        const k = $("#setLlmKey" + post + s).value.trim(); if (k) pl[kk] = k;
+        pl[mk] = $("#setLlmModel" + post + s).value.trim();
+        pl[bk] = $("#setLlmBase" + post + s).value.trim();
       }
       await _putSettings(pl);
       $("#setMsg").textContent = "저장했습니다.";
