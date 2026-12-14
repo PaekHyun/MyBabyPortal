@@ -1017,6 +1017,9 @@ async function enPages(st) {
   }
   if (ENPAGE == null || ENPAGE >= list.length) ENPAGE = 0;
   const p = list[ENPAGE];
+  const curBookId = p.book_id;
+  const bookList = list.filter((x) => String(x.book_id) === String(curBookId));
+  const inBookIdx = Math.max(0, bookList.findIndex((x) => x.id === p.id));
   const bookName = (books.books.find((b) => b.id === p.book_id) || {}).name || "(책)";
   // 오른쪽 트리: 시리즈 > 책 > (펼치면 페이지 작은 썸네일)
   const tree = series.series.map((s) => {
@@ -1038,9 +1041,9 @@ async function enPages(st) {
       <div>
         <div class="card" style="margin-bottom:12px">
           <div class="row" style="justify-content:space-between">
-            <button class="ghost" id="enPrev" ${ENPAGE === 0 ? "disabled" : ""}>◀</button>
-            <b>${esc(bookName)} · ${ENPAGE + 1}/${list.length}</b>
-            <button class="ghost" id="enNext" ${ENPAGE === list.length - 1 ? "disabled" : ""}>▶</button>
+            <button class="ghost" id="enPrev" ${inBookIdx === 0 ? "disabled" : ""}>◀</button>
+            <b>${esc(bookName)} · ${inBookIdx + 1}/${bookList.length}</b>
+            <button class="ghost" id="enNext" ${inBookIdx === bookList.length - 1 ? "disabled" : ""}>▶</button>
           </div>
           <div id="enStage" style="margin-top:10px"></div>
           <div class="row" style="margin-top:10px">
@@ -1080,8 +1083,16 @@ async function enPages(st) {
     if (idx >= 0) { ENPAGE = idx; enLearn(); }
   });
   body.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => { const i2 = list.findIndex((x) => String(x.id) === String(b.dataset.go)); if (i2 >= 0) { ENPAGE = i2; enLearn(); } });
-  $("#enPrev").onclick = () => { ENPAGE--; enLearn(); };
-  $("#enNext").onclick = () => { ENPAGE++; enLearn(); };
+  $("#enPrev").onclick = () => {
+    if (inBookIdx <= 0) { if (!_cfg.en_wrap_pages) return; ENPAGE = list.indexOf(bookList[bookList.length - 1]); }
+    else ENPAGE = list.indexOf(bookList[inBookIdx - 1]);
+    enLearn();
+  };
+  $("#enNext").onclick = () => {
+    if (inBookIdx >= bookList.length - 1) { if (!_cfg.en_wrap_pages) return; ENPAGE = list.indexOf(bookList[0]); }
+    else ENPAGE = list.indexOf(bookList[inBookIdx + 1]);
+    enLearn();
+  };
   $("#enPlayBtn").onclick = async () => {
     const base = Number(_cfg.en_tts_rate) > 0 ? Number(_cfg.en_tts_rate) : 1.25;  // 기준속도(mp3 생성)
     const sel = parseFloat($("#enRate").value) || 1;   // 화면 표시 속도(기본 1.0×)
@@ -1226,7 +1237,7 @@ const BOARD_KIND = { post: "📝 글", memo: "🗒 메모", notice: "📢 공지
 const boardKind = (k) => BOARD_KIND[k] || k;
 const fmtTime = (iso) => (iso || "").replace("T", " ").slice(0, 16);
 // 설정값(줄간격) 전역 캐시
-let _cfg = { pa_line_height: 1.6, bd_line_height: 1.6, en_line_height: 1.8, en_ko_line_height: 1.8 };
+let _cfg = { pa_line_height: 1.6, bd_line_height: 1.6, en_line_height: 1.8, en_ko_line_height: 1.8, en_wrap_pages: 0 };
 async function loadCfg() { try { const s = await api("/settings"); _cfg = { ..._cfg, ...s }; } catch (e) {} }
 const lhOf = (v) => (v || 1.6).toString().replace(/[^0-9.]/g, "") || "1.6";
 // 브라우저 TTS 폴백 — 서버 TTS 음성이 없을 때도 읽어준다(AI가 읽어주기).
@@ -1512,6 +1523,8 @@ async function viewSettings() {
         <select id="setTtsRate" style="width:120px">${[1, 1.25, 1.5].map((r) => `<option value="${r}" ${Number(st.en_tts_rate || 1.25) === r ? "selected" : ""}>${r}×</option>`).join("")}</select>
         <button class="primary" id="setVoiceSave">저장</button></div>
       <div class="muted" style="margin-top:6px">mp3를 만드는 기준 속도입니다. 학습 화면의 재생 슬라이더 기본은 <b>1.0×</b>(=기준보다 25% 느림)이고, 슬라이더를 올리면 mp3를 더 빠르게 재생합니다.</div>
+      <div class="row" style="margin-top:8px"><label class="tag"><input type="checkbox" id="setWrap" style="width:auto" ${Number(st.en_wrap_pages) === 1 ? "checked" : ""}> 권 끝에서 넘기기(마지막→처음 / 처음→마지막)</label></div>
+      <div class="muted" style="margin-top:4px">끄면 권의 첫/끝 페이지에서 ◀▶가 비활성(기본)입니다.</div>
       <div class="muted" style="margin-top:6px">기본 속도 1.25× — 따라 읽기에서 1.0×를 골라도 실제 재생은 그보다 <b>느리게(÷1.25)</b> 재생됩니다(배속 기준이 1.25×). 서버 TTS(edge-tts)·브라우저 TTS 모두 적용.</div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <div class="muted">단어 사전(한↔영), 자료관리 OCR 후 <b>영→한 번역</b>, 그림 보고 말하기 <b>단계별 설명</b>에 사용합니다.</div>
@@ -1547,7 +1560,7 @@ async function viewSettings() {
       viewSettings();
     };
     $("#setVoiceSave").onclick = async () => {
-      await _putSettings({ en_tts_voice: $("#setVoice").value, en_tts_rate: parseFloat($("#setTtsRate").value) });
+      await _putSettings({ en_tts_voice: $("#setVoice").value, en_tts_rate: parseFloat($("#setTtsRate").value), en_wrap_pages: $("#setWrap").checked ? 1 : 0 });
       $("#setMsg").textContent = "저장했습니다.";
       viewSettings();
     };

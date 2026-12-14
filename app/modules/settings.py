@@ -126,6 +126,11 @@ def speaking_enabled() -> bool:
     return (_get("english_speaking_enabled") or "0") == "1"
 
 
+def en_wrap_pages() -> bool:
+    """학습 페이지 끝에서 다음/이전으로 넘길지(wrap) — 기본 0(끝에서 disable)."""
+    return (_get("en_wrap_pages") or "0") == "1"
+
+
 @router.get("")
 def get_settings():
     """설정 조회(비밀값은 제외 — 키는 존재 여부만). 프론트 공용."""
@@ -133,6 +138,7 @@ def get_settings():
             "pa_line_height": pa_line_height(), "bd_line_height": bd_line_height(),
             "en_line_height": en_line_height(), "en_ko_line_height": en_ko_line_height(),
             "en_tts_voice": en_tts_voice(), "en_tts_rate": en_tts_rate(),
+            "en_wrap_pages": en_wrap_pages(),
             "english_pron_engine": english_pron_engine(),
             "azure_speech_region": azure_region(),
             "azure_key_set": bool(_azure_key()),
@@ -178,6 +184,9 @@ def update_settings(payload: dict):
             _set(key, str(v))
             changed[key] = v
 
+    if "en_wrap_pages" in payload:
+        _set("en_wrap_pages", "1" if payload["en_wrap_pages"] in (True, "1", 1, "true") else "0")
+        changed["en_wrap_pages"] = en_wrap_pages()
     # 영어 — LLM(사전·번역) 엔진·키
     if "en_tts_voice" in payload:
         v = str(payload["en_tts_voice"] or "female").lower()
