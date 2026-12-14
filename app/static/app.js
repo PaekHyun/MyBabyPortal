@@ -1053,9 +1053,9 @@ async function enPages(st) {
       <div>
         <div class="card" style="margin-bottom:12px">
           <div class="row" style="justify-content:space-between">
-            <button class="ghost" id="enPrev" ${inBookIdx === 0 ? "disabled" : ""}>◀</button>
+            <button class="ghost" id="enPrev" ${(inBookIdx === 0 && !_cfg.en_wrap_pages) ? "disabled" : ""}>◀</button>
             <b>${esc(bookName)} · ${inBookIdx + 1}/${bookList.length}</b>
-            <button class="ghost" id="enNext" ${inBookIdx === bookList.length - 1 ? "disabled" : ""}>▶</button>
+            <button class="ghost" id="enNext" ${(inBookIdx === bookList.length - 1 && !_cfg.en_wrap_pages) ? "disabled" : ""}>▶</button>
           </div>
           <div id="enStage" style="margin-top:10px"></div>
           <div class="row" style="margin-top:10px">
