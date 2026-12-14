@@ -12,6 +12,7 @@ import json
 import time
 import urllib.parse
 from datetime import date, timedelta
+from pathlib import Path
 
 import httpx
 
@@ -28,32 +29,52 @@ _CALS_TTL = 120.0
 
 
 # ── 설정/토큰 파일 ────────────────────────────────
+# _cred_key.json 과 동일하게 **두 위치**를 본다: data/secrets(표준) 우선, 없으면 루트 secrets/.
+# (다른 PC로 secrets/ 폴더째 복사했는데 동기화가 안 되는 문제 방지)
+def _cred_path() -> Path:
+    p = config.GOOGLE_CRED_FILE
+    if p.exists():
+        return p
+    alt = config.ROOT_SECRETS_DIR / "google_calendar.json"
+    return alt if alt.exists() else p
+
+
+def _token_path() -> Path:
+    p = config.GOOGLE_TOKEN_FILE
+    if p.exists():
+        return p
+    alt = config.ROOT_SECRETS_DIR / "google_token.json"
+    return alt if alt.exists() else p
+
+
 def load_config() -> dict:
-    if not config.GOOGLE_CRED_FILE.exists():
+    p = _cred_path()
+    if not p.exists():
         return {}
     try:
-        return json.loads(config.GOOGLE_CRED_FILE.read_text(encoding="utf-8"))
+        return json.loads(p.read_text(encoding="utf-8"))
     except Exception:
         return {}
 
 
 def save_config(cfg: dict) -> None:
     config.ensure_dirs()
-    config.GOOGLE_CRED_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    _cred_path().write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def load_token() -> dict:
-    if not config.GOOGLE_TOKEN_FILE.exists():
+    p = _token_path()
+    if not p.exists():
         return {}
     try:
-        return json.loads(config.GOOGLE_TOKEN_FILE.read_text(encoding="utf-8"))
+        return json.loads(p.read_text(encoding="utf-8"))
     except Exception:
         return {}
 
 
 def save_token(tok: dict) -> None:
     config.ensure_dirs()
-    config.GOOGLE_TOKEN_FILE.write_text(json.dumps(tok, ensure_ascii=False, indent=2), encoding="utf-8")
+    _token_path().write_text(json.dumps(tok, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def is_configured() -> bool:
@@ -265,8 +286,8 @@ def status() -> dict:
         "calendar_ids": cfg.get("calendar_ids", {}),
         "main_calendar_ids": main_calendar_ids(),
         "calendar_catalog": calendar_catalog(),
-        "cred_file": str(config.GOOGLE_CRED_FILE),
-        "token_file": str(config.GOOGLE_TOKEN_FILE),
+        "cred_file": str(_cred_path()),
+        "token_file": str(_token_path()),
     }
 
 
