@@ -46,6 +46,7 @@ def _delete_book(book_id: int) -> None:
                     pass
         with db.tx() as c:
             c.execute("DELETE FROM english_phrase_cache WHERE page_id=?", (pg["id"],))
+            c.execute("UPDATE english_vocabulary SET page_id=NULL WHERE page_id=?", (pg["id"],))
     with db.tx() as c:
         c.execute("DELETE FROM english_pages WHERE book_id=?", (book_id,))
         c.execute("DELETE FROM english_books WHERE id=?", (book_id,))
@@ -360,6 +361,7 @@ def delete_page(pid: int):
                 pass
     with db.tx() as c:
         c.execute("DELETE FROM english_phrase_cache WHERE page_id=?", (pid,))
+        c.execute("UPDATE english_vocabulary SET page_id=NULL WHERE page_id=?", (pid,))
         c.execute("DELETE FROM english_pages WHERE id=?", (pid,))
     return {"ok": True}
 
