@@ -1101,7 +1101,7 @@ async function enPages(st) {
     if (ENMODE === "picture") {
       const d = await getPictureDesc(p.id, ENLEVEL);   // 캐시/생성
       const box = stage.querySelector("#enPicText");
-      if (d && box) box.innerHTML = d.text_en ? `<div class="kid-cover" style="font-size:20px;line-height:1.6">${nl2br(d.text_en)}</div>` + (d.text_ko ? `<div class="muted" style="margin-top:4px">${nl2br(d.text_ko)}</div>` : "") + `<div class="muted" style="margin-top:4px">${d.cached ? "저장된 설명(캐시)" : "AI가 생성해 저장함"}</div>` : "";
+      if (d && box) box.innerHTML = d.text_en ? `<div class="kid-cover" style="font-size:20px;line-height:${lhOf(_cfg.en_line_height)}">${nl2br(d.text_en)}</div>` + (d.text_ko ? `<div class="muted" style="margin-top:4px;line-height:${lhOf(_cfg.en_ko_line_height)}">${nl2br(d.text_ko)}</div>` : "") + `<div class="muted" style="margin-top:4px">${d.cached ? "저장된 설명(캐시)" : "AI가 생성해 저장함"}</div>` : "";
       if (d && d.text_en) { speakText(d.text_en, sel, voice); return; }
     }
     const a = new Audio(`${API}/english/pages/${p.id}/audio`);
@@ -1131,8 +1131,8 @@ async function loadPictureDesc(p, stage) {
   let d = null;
   try { d = await api(`/english/describe?page_id=${p.id}&level=${ENLEVEL}`); } catch (e) {}
   if (d && d.text_en) {
-    box.innerHTML = `<div class="kid-cover" style="font-size:20px;line-height:1.6">${nl2br(d.text_en)}</div>` +
-      (d.text_ko ? `<div class="muted" style="margin-top:4px">${nl2br(d.text_ko)}</div>` : "") +
+    box.innerHTML = `<div class="kid-cover" style="font-size:20px;line-height:${lhOf(_cfg.en_line_height)}">${nl2br(d.text_en)}</div>` +
+      (d.text_ko ? `<div class="muted" style="margin-top:4px;line-height:${lhOf(_cfg.en_ko_line_height)}">${nl2br(d.text_ko)}</div>` : "") +
       `<div class="muted" style="margin-top:4px">${d.cached ? "저장된 설명(캐시)" : "AI가 생성해 저장함"}</div>`;
   } else {
     box.innerHTML = `<div class="muted" style="margin-top:6px">사진을 보고 영어로 말해 보세요. “🔊 AI가 읽어주기”를 누르면 ${ENLEVEL}단계 설명을 만들어 저장합니다.</div>`;
