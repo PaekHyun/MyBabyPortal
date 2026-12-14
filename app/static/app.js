@@ -1045,6 +1045,7 @@ async function enPages(st) {
           <div id="enStage" style="margin-top:10px"></div>
           <div class="row" style="margin-top:10px">
             <button class="ghost" id="enPlayBtn">🔊 AI가 읽어주기</button>
+            <button class="ghost" id="enStopBtn">⏹ 정지</button>
             <span class="muted">속도</span>
             <select id="enRate">
               <option value="0.8">0.8×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option></select>
@@ -1094,7 +1095,12 @@ async function enPages(st) {
     }
     const a = new Audio(`${API}/english/pages/${p.id}/audio`);
     a.playbackRate = playRate;
+    window._enAudio = a;
     a.play().catch(() => speakText(p.ocr_text || "", sel, voice));
+  };
+  if ($("#enStopBtn")) $("#enStopBtn").onclick = () => {
+    try { if (window._enAudio) { window._enAudio.pause(); window._enAudio.currentTime = 0; } } catch (e) {}
+    try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {}
   };
   if ($("#enLevel")) $("#enLevel").onchange = (ev) => { ENLEVEL = parseInt(ev.target.value, 10); enLearn(); };
   $("#enRecBtn").onclick = () => {
