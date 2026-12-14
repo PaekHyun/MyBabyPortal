@@ -835,13 +835,14 @@ async function enManage() {
     <div class="card" style="margin-top:12px" id="enManTree"></div>`;
 
   $("#enManKind").onchange = (ev) => { ENMANKIND = ev.target.value; enManage(); };
-  $("#enSeriesAdd").onclick = async () => { const n = $("#enSeries").value.trim(); if (!n) return; await post("/english/series", { name: n }); enManage(); };
+  $("#enSeriesAdd").onclick = async () => { const n = $("#enSeries").value.trim(); if (!n) return; await post("/english/series", { name: n, kind }); enManage(); };
   $("#enBookAdd").onclick = async () => {
     const name = $("#enBook").value.trim(); if (!name) return;
     const sid = $("#enBookSeries").value; if (!sid) { alert("시리즈를 먼저 추가하세요"); return; }
     await post("/english/books", { series_id: parseInt(sid, 10), name, kind });
     enManage();
   };
+  let selPage = null;
   await renderBookPages();
   await renderTree();
 
@@ -882,13 +883,13 @@ async function enManage() {
   }
 
   // 시리즈 > 책 > 페이지 트리(모두 기본 접힘). 페이지 선택 → AI 단계별 읽어주기.
-  let selPage = null;
   async function renderTree() {
     const box = $("#enManTree");
     const ser = (await api("/english/series")).series.slice().sort((x, y) => (x.name || "").localeCompare(y.name || ""));
     const bks = (await api(`/english/books?kind=${kind}`)).books.slice().sort((x, y) => (x.name || "").localeCompare(y.name || ""));
+    const serShown = ser.filter((s3) => bks.some((bk) => bk.series_id === s3.id));
     const rows = [];
-    for (const s2 of ser) {
+    for (const s2 of serShown) {
       const sBooks = bks.filter((bk) => bk.series_id === s2.id);
       const open = ENMTREE["s" + s2.id] === true;
       rows.push(`<div style="margin-top:4px"><button class="ghost" data-mts="${s2.id}" style="padding:2px 4px">${open ? "▾" : "▸"} 📚 ${esc(s2.name)} <span class="muted">(${sBooks.length})</span></button>
@@ -993,9 +994,11 @@ async function enLearn() {
 // ── 모드 A/B: 그림 보고 말하기 / 따라 읽기 ──
 async function enPages(st) {
   const kind = ENMODE === "picture" ? "picture" : "read";   // 모드별 자료 분리
-  const series = await api("/english/series");
+  const seriesAll = await api("/english/series");
+  const series = { series: [] };
   const books = await api(`/english/books?kind=${kind}`);
   const pages = await api(`/english/pages?kind=${kind}`);
+  series.series = seriesAll.series.filter((s3) => books.books.some((bk) => bk.series_id === s3.id));
   series.series.sort((x, y) => (x.name || "").localeCompare(y.name || ""));
   books.books.sort((x, y) => (x.name || "").localeCompare(y.name || ""));
   const gam = await api("/english/gamification");

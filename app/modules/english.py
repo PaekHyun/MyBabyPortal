@@ -19,14 +19,18 @@ router = APIRouter(prefix="/api/v1/english", tags=["english"])
 
 # ── 트리: 시리즈/책/페이지 ────────────────────────
 @router.get("/series")
-def list_series():
-    return {"series": [dict(r) for r in db.query("SELECT * FROM english_series ORDER BY name")]}
+def list_series(kind: str | None = None):
+    sql = "SELECT * FROM english_series"; params: list = []
+    if kind:
+        sql += " WHERE COALESCE(kind,'read')=?"; params.append(kind)
+    return {"series": [dict(r) for r in db.query(sql + " ORDER BY name", tuple(params))]}
 
 
 @router.post("/series")
 def create_series(payload: dict):
+    kind = str(payload.get("kind") or "read").lower()
     with db.tx() as c:
-        cur = c.execute("INSERT INTO english_series(name) VALUES (?)", (payload.get("name", ""),))
+        cur = c.execute("INSERT INTO english_series(name, kind) VALUES (?,?)", (payload.get("name", ""), kind))
         return {"id": cur.lastrowid}
 
 

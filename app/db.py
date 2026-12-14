@@ -169,7 +169,8 @@ CREATE TABLE IF NOT EXISTS progress_logs (
 -- ── 모듈 6 영어 수업 도구 ────────────────────────
 CREATE TABLE IF NOT EXISTS english_series (
     id   INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT
+    name TEXT,
+    kind TEXT DEFAULT 'read'      -- read(따라 읽기) / picture(그림 보고 말하기)
 );
 CREATE TABLE IF NOT EXISTS english_books (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -350,6 +351,7 @@ def migrate() -> None:
         _add_column_if_missing(conn, "english_vocabulary", "meanings", "TEXT")
         _add_column_if_missing(conn, "english_vocabulary", "en_defs", "TEXT")
         _add_column_if_missing(conn, "english_books", "kind", "TEXT DEFAULT 'read'")
+        _add_column_if_missing(conn, "english_series", "kind", "TEXT DEFAULT 'read'")
         _add_column_if_missing(conn, "english_pages", "kind", "TEXT DEFAULT 'read'")
         _add_column_if_missing(conn, "english_pages", "text_en", "TEXT")
         _add_column_if_missing(conn, "english_pages", "text_ko", "TEXT")
