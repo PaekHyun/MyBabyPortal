@@ -46,15 +46,16 @@
 - 파일: `app/static/app.js` — `viewSettings()`, `loadCfg()`, `lhOf()`
 - 줄바꿈 표시 공용 헬퍼: `nl2br()` (esc 후 `\n` → `<br>`)
 
-## 7. 구현 현황 (2026-12-11 · MyBabyPortal)
-- **동작**: 설정 탭(코드 없이 진입), 캘린더 동기화 주기, 게시판 글쓴이 이름·줄간격, 부모 일기 줄간격
+## 7. 구현 현황 (2026-12-14 · MyBabyPortal)
+- **동작**: 설정 탭(코드 없이 진입), 캘린더 동기화 주기, 게시판 글쓴이·줄간격, 부모 일기 줄간격
+- **저장 UI**: **탭당 저장 버튼 1개**(`💾 설정 저장`). 영어 탭은 모든 입력(발음평가·줄간격·TTS·권끝 넘기기·LLM)을 **한 번에 저장**
 - **영어 탭(동작)**:
-  - (OCR은 PaddleOCR 전용 — 설정 항목 아님. GPU/CPU는 설치 시 선택)
-
-  - **LLM 엔진·키**(groq/gemini/openai/ollama), base_url·model — 사전·번역·그림설명에 사용
-  - **발음평가(Azure Speech Pronunciation)**: 리전·키 입력. **키가 없으면 말하기 평가 체크박스 비활성**(백엔드도 400 거부)
-- **자격증명 파일**: `data/secrets/_cred_key.json`(또는 `secrets/_cred_key.json`) 수동 입력도 지원(예시 `secrets/_cred_key.example.json`). 두 위치 병합(빈 값 무시), 우선 설정화면 > 파일, git 제외.
-- **검증**: `GET/PUT /settings` 실행, 키 파일 인식(`speaking_available`/`llm.is_available`) 테스트 통과
+  - **LLM 용도별(공통/따라읽기/그림보고말하기) × 1·2·3순위 폴백**(groq/gemini/openai/ollama, base_url·model). 그림보고 말하기는 **비전 모델** 지정
+  - **TTS**: 목소리(여/남)·**기준속도(1.25×, mp3 생성)**·**권 끝에서 넘기기**
+  - **줄간격**: 영어·한글 본문 줄간격(1.0~3.0)
+  - **발음평가(Azure Speech Pronunciation)**: 리전·키. **키 없으면 말하기 평가 체크박스 비활성**(백엔드 400)
+- **자격증명 파일**: `data/secrets/_cred_key.json`(또는 `secrets/_cred_key.json`). 화면 입력 > 파일, git 제외. LLM은 `llm`/`llm2`/`llm3`(공통)·`llm_read`/`llm_picture`(+`2`/`3`) 섹션
+- **검증**: `GET/PUT /settings` 실행(줄간격·TTS·wrap·LLM 용도별·키 파일 인식) 통과
 - **미구현**: 아이 일기·진도·노트 세부 설정(자리만)
 
 ## 8. 참고

@@ -293,55 +293,69 @@ AZURE_SPEECH_REGION=koreacentral
 
 ---
 
-## 15. 구현 현황 (2026-12-11 · MyBabyPortal)
+## 15. 구현 현황 (2026-12-14 · MyBabyPortal)
 
 ### 15.1 화면/모드
-- **영어 탭 = 2개 서브탭**: `🎧 학습` / `🗂 자료관리`
-- **학습 = 3모드**: `🖼 그림 보고 말하기` / `📖 따라 읽기` / `📓 단어장`
-- **모드별 자료 분리**: `english_books.kind`/`english_pages.kind` = `read` | `picture`.
-  그림책(activity)은 그림 모드에만, 읽기책(Oxford)은 따라 읽기에만 보인다(`?kind=`).
+- **영어 탭 = 2 서브탭**: `🎧 학습` / `🗂 자료관리`. **설정은 한 개의 저장 버튼**(탭당).
+- **학습 = 3모드**: `🖼 그림 보고 말하기` / `📖 따라 읽기` / `📓 단어장`.
+  - **학습 트리** = 오른쪽 옆(2열), **삭제 없음**(페이지 클릭 이동만).
+  - 페이지 표시 = **책 단위**(`n/책페이지수`), **권 끝에서 넘기기** 옵션(기본 off → 끝에서 ◀▶ 비활성).
+- **자료관리 = 모드별 시리즈/책/페이지 트리**(하단, **기본 접힘**, 각 항목 **✕ 삭제**).
+  - **모드 분리**: `english_series.kind`/`english_books.kind`/`english_pages.kind` = `read` | `picture`
+    → 따라읽기 ↔ 그림보고말하기의 시리즈·책이 **서로 섞이지 않음**(`?kind=` 필터).
+  - 페이지 행에 **OCR 텍스트 미리보기 + 배지**(🖼 그림 / 🌐 번역 / 🔊 말하기 ●○).
+  - 그림 모드에서 페이지 선택 시 **1~5단계 텍스트·mp3 유무를 펼쳐 표시**(`GET /english/pages/{id}/levels`).
 
-### 15.2 따라 읽기 / 그림 보고 말하기
-- **따라 읽기**: 그림+영어+번역, **🔊 AI가 읽어주기**(속도 0.5×~1.5×), 오른쪽 `시리즈 > 책` 트리뷰.
-- **그림 보고 말하기**: 그림만(+짧은 힌트), **단계 1~5**(1=간단 ~ 5=자세히) 선택.
-  - **[🔊 AI가 읽어주기]** → **단계별 설명을 캐시**(`english_phrase_cache`, 페이지×단계)에서 재사용, 없으면 **LLM 생성 후 저장**.
-  - 서버 음성이 없으면 **브라우저 TTS 폴백**으로 읽어준다.
-- **AI 읽어주기 = LLM 1개**(그림 설명 생성) + **브라우저 TTS**(재생).
+### 15.2 따라 읽기
+- 그림 + 영어(OCR) + 번역. **🔊 AI가 읽어주기** + **⏹ 정지** 버튼, 속도 슬라이더.
+- **텍스트 수정**은 **자료관리**에서(페이지 선택 → `✏ 텍스트 수정` / `🔁 다시 번역·읽기`).
+- **TTS**: `edge-tts` mp3(서버) 또는 브라우저 TTS. **여자/남자 목소리**(설정). **기준속도 1.25×**로 mp3 생성, 화면 기본 재생 **1.0×**(=기준의 1/1.25).
 
-### 15.3 단어장(검색형 사전)
-- **한글** → 한영(LLM, 여러 영단어) / **영어** → 영한(LLM) + **영영(dictionaryapi.dev, 키 불필요)**.
-- 검색 결과 **[＋ 저장]** → 오른쪽 **영어 A/B/C 트리**(**기본 접힘**)에 단어만 저장.
-- 한영 결과의 영어단어도 저장, 저장 시 **영영·영한 함께 수집**(`english_vocabulary.meanings/en_defs`).
-- 단어 클릭 → **단어 학습 칸**: 영영·영한 표시, **뜻 가리기(blind)** 토글, **🔊 재생**.
+### 15.3 그림 보고 말하기 — **비전(vision) 전용**
+- **그림을 비전 모델에 직접 전송**해 **1~5단계** 영어 설명 + 한국어 번역 생성(이미지 base64). **OCR 텍스트 폴백 없음**.
+- **단계 기준(쉬움)**: 1=2~4단어 · 2=짧은 구 · 3=짧은 문장 · 4=한 문장 · 5=두 문장.
+- **단계별 저장**: (페이지×단계) `english_phrase_cache`에 `text_en`/`text_ko` + **mp3**(`audio_path`).
+  - 경로 `data/files/english/그림보고말하기/{시리즈ID}/{책ID}/tts/{페이지}_L{단계}.mp3`
+  - 재생: `GET /english/pages/{id}/audio-level/{level}` (없으면 브라우저 TTS).
+- **일괄 생성**: 자료관리 트리 **[🔊 AI로 읽어주기 (1~5단계)]** = `POST /english/pages/{id}/describe-all`(5개 텍스트+5개 mp3).
+- **비전 모델 예**: Groq `meta-llama/llama-4-maverick-17b-128e-instruct` / `…-scout-17b-16e-instruct`(정확한 풀네임), Gemini, 자체서버 VL.
 
-### 15.4 LLM / 발음평가
-- **LLM**: 설정(⚙️→영어) 또는 `_cred_key.json`. 엔진 `groq`/`gemini`/`openai`/`ollama`(자체 서버 `base_url` 지원, 키 없어도 가능).
-- **발음평가(Azure Speech Pronunciation)**: 키가 있으면 자동 활성, **미설정이면 말하기 평가 체크박스 비활성**.
+### 15.4 단어장(검색형)
+- 한글 → 한영(LLM) / 영어 → 영한(LLM) + 영영(dictionaryapi.dev). 결과 **[＋ 저장]** → **A/B/C 트리**(기본 접힘). 뜻 가리기 · 🔊 재생.
 
-### 15.5 DB 추가
-- `english_phrase_cache(page_id, level, text_en, text_ko, audio_path)`
-- `english_books.kind`, `english_pages.kind`
-- `english_vocabulary.meanings`(영한 JSON), `en_defs`(영영 JSON)
+### 15.5 LLM 설정 (용도별 · 3순위 폴백)
+- **용도별 × 1·2·3순위**: `공통` / `📖 따라읽기(번역)` / `🖼 그림보고말하기`. 용도별이 "없음"이면 **공통** 사용.
+- **폴백**: 1순위 실패(429/키/연결) → **2순위 → 3순위** 자동. 성공/실패 **로그**(`[translate]`/`[describe]`/`[llm]`).
+- **저장 위치**: 설정 화면(DB) > 파일. 파일은 `_cred_key.json`의 `llm`(공통1) · `llm2`/`llm3`(공통 2·3) · `llm_read`/`llm_picture`(+`2`/`3`) 섹션.
+- **`engine=groq`**은 base_url 무시하고 **공식 `api.groq.com`** 강제(잘못된 base_url로 인한 404 방지).
 
-### 15.6 자격증명
-- **`data/secrets/_cred_key.json`** (또는 `secrets/_cred_key.json`) — 예시: `secrets/_cred_key.example.json`.
-  - `llm.{engine,api_key,base_url,model}` · `azure_speech.{key,region}`
-  - 두 위치 **병합**(빈 값 무시). 우선: 설정 화면 입력 > 파일. git 제외.
+### 15.6 OCR (따라 읽기 업로드 → 번역)
+- 업로드 시 **OCR → 번역 → TTS 자동**(`☑`, 기본 켜짐) + 장별 **진행 상태** 표시. 트리에서 수동 **[재처리]**.
+- **`app/ocr.py`** = **PaddleOCR 전용**(GPU/CPU 설치 시 택1). 한글/비ASCII 경로 대응(PIL 배열), **GPU 미지원 시 자동 CPU 폴백**(`PORTAL_OCR_DEVICE`), **엔진 1회 로드(캐시)**.
+- **모델 동봉/오프라인**: `python download_models.py` → `models/` → 시작 시 `.paddlex` 캐시로 복사. 로그 억제.
+- **RTX 50(sm_120)=cu129** 필수(README/SETUP/requirements-ocr-gpu 참고).
 
-### 15.7 남은 단계
-- **녹음 → STT → 문법 채점 → Azure 발음평가 → 결과 카드** 실연결.
-- OCR(사진 업로드)·서버 TTS 생성(단계별 문장 낭독).
-- 단계별 설명을 **이미지 비전**으로 생성(현재는 텍스트 힌트 기반).
-- 게이미피케이션(Streak/배지) 규칙.
+### 15.7 파일 저장 구조
+```
+data/files/english/{따라읽기|그림보고말하기}/{시리즈ID}/{책ID}/
+   img/{uid}_파일명.jpg         # 페이지 그림
+   tts/{uid}_p{페이지}.mp3      # 따라읽기 페이지 낭독
+   tts/{uid}_p{페이지}_L{단계}.mp3  # 그림 단계별 설명
+```
+- **책 삭제** → 이미지·TTS(단계 포함)·`english_pages`·`english_phrase_cache`·책 폴더까지 삭제. `english_vocabulary.page_id`는 NULL.
+- **페이지 삭제** → 그 페이지 이미지·단계 mp3 파일까지 삭제.
 
-### 15.8 자료관리(따라 읽기) — OCR → 번역 → TTS (2026-12-11)
-- **업로드 시 자동**: 책 사진 여러 장 → **파일명 순서**로 페이지 → `☑ OCR → 번역 → TTS 자동`(기본 켜짐)
-  - **OCR**: `app/ocr.py` — **PaddleOCR 전용**(GPU/CPU는 설치 시 택1).
-  - **번역**: OCR 영어 → **LLM 영→한**(`llm.translate_en_to_ko`).
-  - **TTS**: `edge-tts` 있으면 mp3 생성·저장(`audio_path`), 없으면 브라우저 TTS.
-- **수동 재처리**: 트리에서 페이지 선택 → **[⚙ 선택 페이지 재처리 (OCR·번역·TTS)]**. 엔드포인트 `POST /english/pages/{id}/process`.
-- **GPU/CPU(Paddle)**: 설치 시 택1(`paddlepaddle` vs `paddlepaddle-gpu`) — 런타임 선택 불가, 동시 설치 불가.
-- 참조 구현: `../../../snap2read_v2/server.py` 의 `ocr_image()`/`tts_edge`/번역 로직.
+### 15.8 DB 추가
+- `english_phrase_cache(page_id, level, text_en, text_ko, audio_path, created_at)`
+- `english_series.kind` / `english_books.kind` / `english_pages.kind`
+- `english_vocabulary.meanings`(영한)·`en_defs`(영영)·`page_id`
+
+### 15.9 자격증명
+- **`data/secrets/_cred_key.json`**(또는 `secrets/_cred_key.json`) — 예: `secrets/_cred_key.example.json`. 두 위치 병합(빈 값 무시). 화면 입력 > 파일. git 제외.
+
+### 15.10 남은 단계
+- **녹음 → STT → 문법·발음 채점 → 결과 카드** 실연결(STT 미구현).
+- 그림 비전 모델의 실측 품질/한도 관리, 게이미피케이션 규칙.
 
 ## 16. 참고
 - roadmap: [roadmap.md](roadmap.md) §2.6 · §3 · §4(P6) · §5.1(#4,#5) · §7
