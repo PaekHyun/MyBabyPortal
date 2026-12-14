@@ -226,8 +226,10 @@ def _process_page(pid: int, kind: str = "read", describe: bool = False, force: b
         if img and not en:
             try:
                 en = ocr.ocr_image(str(utils.abs_path(img))) or ""
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
                 en = ""
+                out["ocr_error"] = f"{type(e).__name__}: {e}"
+                print(f"[ocr] 실패 page={pid}: {out['ocr_error']}")
         en = en or (row["ocr_text"] or "")
         ko = "" if force else (row["translation"] or "")
         if not ko and en:

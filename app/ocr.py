@@ -71,10 +71,24 @@ def _get_engine(lang: str = "en"):
         return eng
 
 
-def _ocr_paddle(path: str, lang: str = "en") -> str:
+def _to_bgr_array(path: str):
+    """이미지를 BGR numpy 배열로 읽는다.
+
+    cv2.imread 는 Windows에서 **한글/비ASCII 경로**를 못 읽어 OCR 결과가 비게 된다.
+    PIL로 읽어 배열로 넘기면 경로 문제를 피할 수 있다(PaddleOCR는 ndarray 입력 지원).
+    """
+    from PIL import Image
+    import numpy as np
+    im = Image.open(path).convert("RGB")
+    arr = np.array(im)
+    return arr[:, :, ::-1].copy()   # RGB → BGR(cv2/Paddle 관례)
+
+
+def _ocr_paddle(src, lang: str = "en") -> str:
+    """src: 파일경로(str) 또는 BGR ndarray."""
     eng = _get_engine(lang)
     try:
-        result = eng.predict(path)
+        result = eng.predict(src)
         lines = []
         for res in result or []:
             try:
@@ -83,7 +97,7 @@ def _ocr_paddle(path: str, lang: str = "en") -> str:
                 pass
         return "\n".join(lines).strip()
     except AttributeError:
-        result = eng.ocr(path, cls=True)
+        result = eng.ocr(src, cls=True)
         return "\n".join(it[1][0] for page in (result or []) for it in (page or []) if it).strip()
 
 
@@ -97,6 +111,17 @@ def available() -> bool:
 
 
 def ocr_image(path: str, lang: str = "eng") -> str:
-    """사진 → 텍스트(PaddleOCR). 줄들을 자연스러운 문장으로 병합해 반환."""
-    txt = _ocr_paddle(path, "en" if lang.startswith("eng") else lang)
-    return merge_lines(txt or "")
+    """사진 → 텍스트(PaddleOCR). 줄들을 자연스러운 문장으로 병합해 반환.
+
+    한글 경로 대응을 위해 PIL로 읽은 배열을 넘긴다(실패 시 경로 전달로 폴백).
+    """
+    lang2 = "en" if lang.startswith("eng") else lang
+    try:
+        src = _to_bgr_array(path)
+    except Exception as e:  # noqa: BLE001
+        print(f"[ocr] 이미지 읽기 실패({path}): {type(e).__name__}: {e}")
+        src = path
+    txt = _ocr_paddle(src, lang2)
+    out = merge_lines(txt or "")
+    print(f"[ocr] {path} → {len(out)}자 추출")
+    return out
