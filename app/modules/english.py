@@ -44,6 +44,12 @@ def _delete_book(book_id: int) -> None:
                     utils.delete_file(rel)
                 except Exception:  # noqa: BLE001
                     pass
+        for ph in db.query("SELECT audio_path FROM english_phrase_cache WHERE page_id=?", (pg["id"],)):
+            if ph["audio_path"]:
+                try:
+                    utils.delete_file(ph["audio_path"])
+                except Exception:  # noqa: BLE001
+                    pass
         with db.tx() as c:
             c.execute("DELETE FROM english_phrase_cache WHERE page_id=?", (pg["id"],))
             c.execute("UPDATE english_vocabulary SET page_id=NULL WHERE page_id=?", (pg["id"],))
@@ -367,11 +373,14 @@ def get_page(pid: int):
 
 @router.delete("/pages/{pid}")
 def delete_page(pid: int):
-    """페이지(그림) 삭제 — 이미지·TTS 파일 + DB 행."""
+    """페이지(그림) 삭제 — 이미지·페이지 TTS·단계(1~5) TTS 파일 + DB 행."""
     row = db.query_one("SELECT image_path, audio_path FROM english_pages WHERE id=?", (pid,))
     if not row:
         raise HTTPException(404, "page not found")
-    for rel in (row["image_path"], row["audio_path"]):
+    paths = [row["image_path"], row["audio_path"]]
+    for ph in db.query("SELECT audio_path FROM english_phrase_cache WHERE page_id=?", (pid,)):
+        paths.append(ph["audio_path"])
+    for rel in paths:
         if rel:
             try:
                 utils.delete_file(rel)
