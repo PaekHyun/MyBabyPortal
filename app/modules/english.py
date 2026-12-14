@@ -86,20 +86,36 @@ def create_book(payload: dict):
 
 
 def _tts_edge_sync(text: str, out_path: str, voice: str = "en-US-AriaNeural", rate: str = "+0%") -> bool:
-    """서버 TTS(edge-tts, mp3). 미설치/실패 시 False → 프론트가 브라우저 TTS 로 대체."""
+    """서버 TTS(edge-tts, mp3). 미설치/실패 시 False → 프론트가 브라우저 TTS 로 대체.
+
+    주의: async 엔드포인트(업로드)에서 호출되면 이미 이벤트 루프가 돌고 있어
+    asyncio.run() 이 실패한다. 그 경우 별도 스레드의 새 루프에서 실행한다.
+    """
     t = (text or "").strip()
     if not t:
         return False
     try:
         import asyncio
         import edge_tts
+    except Exception as e:  # noqa: BLE001
+        print(f"[tts] edge-tts 없음: {type(e).__name__}: {e} — pip install edge-tts")
+        return False
 
-        async def _run():
-            await edge_tts.Communicate(t, voice, rate=rate).save(out_path)
+    async def _run():
+        await edge_tts.Communicate(t, voice, rate=rate).save(out_path)
 
-        asyncio.run(_run())
-        return os.path.getsize(out_path) > 1000
-    except Exception:  # noqa: BLE001
+    try:
+        try:
+            asyncio.get_running_loop()                   # 실행 중 루프가 있으면(async 엔드포인트)
+            import concurrent.futures
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+                ex.submit(lambda: asyncio.run(_run())).result()
+        except RuntimeError:
+            asyncio.run(_run())                          # 루프 없음(일반 스레드)
+        size = os.path.getsize(out_path)
+        return size > 1000
+    except Exception as e:  # noqa: BLE001
+        print(f"[tts] 합성 실패: {type(e).__name__}: {e}")
         try:
             os.remove(out_path)
         except OSError:

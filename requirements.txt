@@ -35,8 +35,10 @@ numpy
 #   GPU:  pip install -r requirements-ocr-gpu.txt   (NVIDIA/CUDA, 인덱스 맞춤 필요)
 #   ※ paddlepaddle 와 paddlepaddle-gpu 는 동시 설치 불가(같은 paddle 패키지).
 #   ※ 미설치면 OCR 없이 동작(그림만 저장).
-# TTS(읽어주기, 선택): 없으면 브라우저 음성으로 대체.
-#   pip install edge-tts
+# TTS(읽어주기): 서버가 mp3를 만들어 재생합니다(권장).
+#   설치: pip install edge-tts   (아래 의존성에 포함 — requirements.txt 설치 시 함께 설치됨)
+#   미설치면 브라우저 음성으로 대체.
+edge-tts
 
 # ── 선택: 개발/테스트 ────────────────────────────────────────
 # pytest
