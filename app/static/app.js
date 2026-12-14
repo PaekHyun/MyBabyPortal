@@ -1082,17 +1082,19 @@ async function enPages(st) {
   $("#enPrev").onclick = () => { ENPAGE--; enLearn(); };
   $("#enNext").onclick = () => { ENPAGE++; enLearn(); };
   $("#enPlayBtn").onclick = async () => {
-    const rate = parseFloat($("#enRate").value) || 1;   // 기본 1.0×
+    const base = Number(_cfg.en_tts_rate) > 0 ? Number(_cfg.en_tts_rate) : 1.25;  // 기준속도(mp3 생성)
+    const sel = parseFloat($("#enRate").value) || 1;   // 화면 표시 속도(기본 1.0×)
+    const playRate = sel / base;                        // mp3 재생 배속 = 선택/기준
     const voice = _cfg.en_tts_voice === "male" ? "male" : "female";
     if (ENMODE === "picture") {
       const d = await getPictureDesc(p.id, ENLEVEL);   // 캐시/생성
       const box = stage.querySelector("#enPicText");
       if (d && box) box.innerHTML = d.text_en ? `<div class="kid-cover" style="font-size:20px;line-height:1.6">${nl2br(d.text_en)}</div>` + (d.text_ko ? `<div class="muted" style="margin-top:4px">${nl2br(d.text_ko)}</div>` : "") + `<div class="muted" style="margin-top:4px">${d.cached ? "저장된 설명(캐시)" : "AI가 생성해 저장함"}</div>` : "";
-      if (d && d.text_en) { speakText(d.text_en, rate, voice); return; }
+      if (d && d.text_en) { speakText(d.text_en, sel, voice); return; }
     }
     const a = new Audio(`${API}/english/pages/${p.id}/audio`);
-    a.playbackRate = rate;
-    a.play().catch(() => speakText(p.ocr_text || "", rate, voice));
+    a.playbackRate = playRate;
+    a.play().catch(() => speakText(p.ocr_text || "", sel, voice));
   };
   if ($("#enLevel")) $("#enLevel").onchange = (ev) => { ENLEVEL = parseInt(ev.target.value, 10); enLearn(); };
   $("#enRecBtn").onclick = () => {
@@ -1500,9 +1502,10 @@ async function viewSettings() {
           <option value="female" ${st.en_tts_voice !== "male" ? "selected" : ""}>여자 목소리 (기본)</option>
           <option value="male" ${st.en_tts_voice === "male" ? "selected" : ""}>남자 목소리</option>
         </select>
-        <span class="muted">기본 속도</span>
+        <span class="muted">기준 속도(mp3 생성)</span>
         <select id="setTtsRate" style="width:120px">${[1, 1.25, 1.5].map((r) => `<option value="${r}" ${Number(st.en_tts_rate || 1.25) === r ? "selected" : ""}>${r}×</option>`).join("")}</select>
         <button class="primary" id="setVoiceSave">저장</button></div>
+      <div class="muted" style="margin-top:6px">mp3를 만드는 기준 속도입니다. 학습 화면의 재생 슬라이더 기본은 <b>1.0×</b>(=기준보다 25% 느림)이고, 슬라이더를 올리면 mp3를 더 빠르게 재생합니다.</div>
       <div class="muted" style="margin-top:6px">기본 속도 1.25× — 따라 읽기에서 1.0×를 골라도 실제 재생은 그보다 <b>느리게(÷1.25)</b> 재생됩니다(배속 기준이 1.25×). 서버 TTS(edge-tts)·브라우저 TTS 모두 적용.</div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <div class="muted">단어 사전(한↔영), 자료관리 OCR 후 <b>영→한 번역</b>, 그림 보고 말하기 <b>단계별 설명</b>에 사용합니다.</div>
