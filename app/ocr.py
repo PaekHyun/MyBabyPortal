@@ -39,6 +39,48 @@ _LOCK = threading.Lock()
 _DEVICE: str = os.environ.get("PORTAL_OCR_DEVICE", "")
 _GPU_OK = None   # None=미확인, False=GPU 실패(CPU 사용)
 
+# 동봉 모델(프로젝트 models/)이 있으면 그걸 쓰고, ~/.paddlex 캐시로 동기화한다(오프라인 대비).
+#   snap2read_v2/server.py 의 _sync_local_models_to_cache 와 같은 방식.
+_MODELS_BASE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models")
+MODEL_DIRS = {
+    "det": os.path.join(_MODELS_BASE, "PP-OCRv6_medium_det"),
+    "rec": os.path.join(_MODELS_BASE, "PP-OCRv6_medium_rec"),
+    "textline": os.path.join(_MODELS_BASE, "PP-LCNet_x1_0_textline_ori"),
+    "doc": os.path.join(_MODELS_BASE, "PP-LCNet_x1_0_doc_ori"),
+}
+
+
+def sync_models_to_cache() -> None:
+    """프로젝트 models/ 안의 모델 파일을 PaddleX 캐시(~/.paddlex/official_models)로 복사.
+
+    PaddleOCR 3.x 는 model_dir 를 줘도 내부 (name,None,None) 검증에서 캐시를 참조하는 경우가
+    있어, 캐시를 미리 채워 두면 자동 다운로드 없이 바로 실행된다(오프라인/폐쇄망 대비).
+    없는 파일·크기 다른 파일만 복사하고, 실패는 조용히 무시한다.
+    """
+    try:
+        import shutil
+        cache = os.path.join(os.path.expanduser("~"), ".paddlex", "official_models")
+        os.makedirs(cache, exist_ok=True)
+        for name, src in MODEL_DIRS.items():
+            if not os.path.isdir(src):
+                continue
+            dst = os.path.join(cache, os.path.basename(src))
+            os.makedirs(dst, exist_ok=True)
+            for fn in os.listdir(src):
+                if os.path.splitext(fn)[1].lower() not in (".json", ".yml", ".yaml", ".pdiparams"):
+                    continue
+                s, t = os.path.join(src, fn), os.path.join(dst, fn)
+                try:
+                    if (not os.path.exists(t)) or os.path.getsize(t) != os.path.getsize(s):
+                        shutil.copy2(s, t)
+                except OSError:
+                    pass
+    except Exception:  # noqa: BLE001
+        pass
+
+
+sync_models_to_cache()
+
 
 def merge_lines(raw: str, width: int = 88) -> str:
     """OCR이 조각조각 잡은 줄들을 자연스러운 문장으로 병합.
@@ -74,6 +116,21 @@ def _get_engine(lang: str = "en", device: str | None = None):
             return _ENGINES[key]
         from paddleocr import PaddleOCR
         kw = dict(use_textline_orientation=True, lang=lang, use_doc_unwarping=False, enable_mkldnn=False)
+        # 동봉 모델이 있으면 명시 지정(자동 다운로드 방지). 없으면 기본(캐시→다운로드).
+        if os.path.isdir(MODEL_DIRS["det"]) and os.path.isdir(MODEL_DIRS["rec"]):
+            kw.update(
+                text_detection_model_name="PP-OCRv6_medium_det",
+                text_detection_model_dir=MODEL_DIRS["det"],
+                text_recognition_model_name="PP-OCRv6_medium_rec",
+                text_recognition_model_dir=MODEL_DIRS["rec"],
+                use_doc_orientation_classify=False,
+                use_doc_unwarping=False,
+                use_textline_orientation=False,
+            )
+            if os.path.isdir(MODEL_DIRS["textline"]):
+                kw["textline_orientation_model_dir"] = MODEL_DIRS["textline"]
+            if os.path.isdir(MODEL_DIRS["doc"]):
+                kw["doc_orientation_classify_model_dir"] = MODEL_DIRS["doc"]
         if device:
             kw["device"] = device
         eng = PaddleOCR(**kw)

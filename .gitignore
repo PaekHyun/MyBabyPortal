@@ -35,3 +35,6 @@ Thumbs.db
 *.bak
 *.bak.lock
 *.bak.meta
+
+# PaddleOCR 동봉 모델(대용량, download_models.py 로 받음) — 저장소에는 두지 않음
+models/

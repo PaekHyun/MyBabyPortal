@@ -250,6 +250,7 @@ python -c "import cv2; print('cv2', cv2.__version__)"
   - 그래서 첫 OCR만 몇 초 느리고, 이후에는 빠릅니다. 로그에 `Model files already exist. Using cached files.` 가 **OCR 건마다 보이면 비정상** — 서버를 재시작(코드 업데이트 후)하세요.
   - 모델이 `%USERPROFILE%\.paddlex\official_models\` 에 캐시됩니다. 재다운로드를 원할 때만 그 폴더를 지웁니다.
 - **미설치면 OCR 없이 동작**(그림만 저장) → 이후 설치 후 [재처리].
+- **모델 동봉/오프라인**: `python download_models.py` 로 모델을 `models/`(또는 `--cache`면 `~/.paddlex`)에 받아 둡니다. 서버는 시작 시 `models/`를 PaddleX 캐시로 복사하므로, **인터넷이 없어도** OCR이 됩니다(모델은 git 제외).
 - 설정(⚙️→영어)에는 엔진 선택이 없습니다(설치 여부만 참고).
 
 ### 12.2 번역
