@@ -814,7 +814,7 @@ let ENVBLINDX = 0;         // (예약)
 const LEVEL_HINT = { 1: "아주 간단히", 2: "짧은 문장", 3: "문장 2~3개", 4: "조금 자세히", 5: "아주 자세히" };
 async function enManage() {
   const kind = ENMANKIND;                       // read | picture
-  const series = await api("/english/series");
+  const series = await api(`/english/series?kind=${kind}`);
   const books = await api(`/english/books?kind=${kind}`);
   const isPic = kind === "picture";
   const body = $("#enBody");
@@ -885,11 +885,10 @@ async function enManage() {
   // 시리즈 > 책 > 페이지 트리(모두 기본 접힘). 페이지 선택 → AI 단계별 읽어주기.
   async function renderTree() {
     const box = $("#enManTree");
-    const ser = (await api("/english/series")).series.slice().sort((x, y) => (x.name || "").localeCompare(y.name || ""));
+    const ser = (await api(`/english/series?kind=${kind}`)).series.slice().sort((x, y) => (x.name || "").localeCompare(y.name || ""));
     const bks = (await api(`/english/books?kind=${kind}`)).books.slice().sort((x, y) => (x.name || "").localeCompare(y.name || ""));
-    const serShown = ser.filter((s3) => bks.some((bk) => bk.series_id === s3.id));
     const rows = [];
-    for (const s2 of serShown) {
+    for (const s2 of ser) {
       const sBooks = bks.filter((bk) => bk.series_id === s2.id);
       const open = ENMTREE["s" + s2.id] === true;
       rows.push(`<div style="margin-top:4px"><button class="ghost" data-mts="${s2.id}" style="padding:2px 4px">${open ? "▾" : "▸"} 📚 ${esc(s2.name)} <span class="muted">(${sBooks.length})</span></button>
@@ -994,11 +993,9 @@ async function enLearn() {
 // ── 모드 A/B: 그림 보고 말하기 / 따라 읽기 ──
 async function enPages(st) {
   const kind = ENMODE === "picture" ? "picture" : "read";   // 모드별 자료 분리
-  const seriesAll = await api("/english/series");
-  const series = { series: [] };
+  const series = await api(`/english/series?kind=${kind}`);
   const books = await api(`/english/books?kind=${kind}`);
   const pages = await api(`/english/pages?kind=${kind}`);
-  series.series = seriesAll.series.filter((s3) => books.books.some((bk) => bk.series_id === s3.id));
   series.series.sort((x, y) => (x.name || "").localeCompare(y.name || ""));
   books.books.sort((x, y) => (x.name || "").localeCompare(y.name || ""));
   const gam = await api("/english/gamification");
