@@ -127,10 +127,14 @@ def _call_engine(c: dict, system: str, user: str) -> str:
     eng = c["engine"]
     model = c["model"]
     with httpx.Client(timeout=25) as cli:
+        if eng == "groq":
+            # Groq 은 항상 공식 엔드포인트 — 잘못된 base_url(예: 로컬 서버)이 남아 있어도 무시.
+            base = "https://api.groq.com/openai/v1"
+            model = model or "llama-3.3-70b-versatile"
+        elif eng == "openai":
+            base = c["base_url"] or "https://api.openai.com/v1"
+            model = model or "gpt-4o-mini"
         if eng in ("groq", "openai"):
-            base = c["base_url"] or ("https://api.groq.com/openai/v1" if eng == "groq"
-                                     else "https://api.openai.com/v1")
-            model = model or ("llama-3.3-70b-versatile" if eng == "groq" else "gpt-4o-mini")
             headers = {"Content-Type": "application/json"}
             if c["api_key"]:
                 headers["Authorization"] = f"Bearer {c['api_key']}"
