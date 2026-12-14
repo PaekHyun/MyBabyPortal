@@ -1064,7 +1064,7 @@ async function enPages(st) {
     loadPictureDesc(p, stage);
   } else {
     stage.innerHTML = img + `<div class="kid-cover" style="font-size:20px;line-height:${lhOf(_cfg.en_line_height)}">${nl2br(p.ocr_text || "(빈 페이지)")}</div>` +
-      `<div class="muted" style="margin-top:4px">${nl2br(p.translation || "")}</div>`;
+      `<div class="muted" style="margin-top:6px;line-height:${lhOf(_cfg.en_ko_line_height, 1.8)}">${nl2br(p.translation || "")}</div>`;
   }
   body.querySelectorAll("button[data-src]").forEach((b) => b.onclick = () => { const id = b.dataset.src; ENPLAYERS[id] = ENPLAYERS[id] === false ? true : false; enLearn(); });
   body.querySelectorAll("[data-book]").forEach((b) => b.onclick = () => {
@@ -1212,7 +1212,7 @@ const BOARD_KIND = { post: "📝 글", memo: "🗒 메모", notice: "📢 공지
 const boardKind = (k) => BOARD_KIND[k] || k;
 const fmtTime = (iso) => (iso || "").replace("T", " ").slice(0, 16);
 // 설정값(줄간격) 전역 캐시
-let _cfg = { pa_line_height: 1.6, bd_line_height: 1.6, en_line_height: 1.8 };
+let _cfg = { pa_line_height: 1.6, bd_line_height: 1.6, en_line_height: 1.8, en_ko_line_height: 1.8 };
 async function loadCfg() { try { const s = await api("/settings"); _cfg = { ..._cfg, ...s }; } catch (e) {} }
 const lhOf = (v) => (v || 1.6).toString().replace(/[^0-9.]/g, "") || "1.6";
 // 브라우저 TTS 폴백 — 서버 TTS 음성이 없을 때도 읽어준다(AI가 읽어주기).
@@ -1480,10 +1480,13 @@ async function viewSettings() {
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <h3>영어 · LLM (사전·번역·OCR 번역·그림설명)</h3>
-      <div class="row" style="margin-top:8px"><span class="muted">본문 줄간격</span>
+      <div class="row" style="margin-top:8px"><span class="muted">영어 본문 줄간격</span>
         <input id="setEnLh" type="number" step="0.1" min="1.0" max="3.0" value="${st.en_line_height || 1.8}" style="width:90px" />
+      </div>
+      <div class="row" style="margin-top:6px"><span class="muted">한글 본문 줄간격</span>
+        <input id="setEnKoLh" type="number" step="0.1" min="1.0" max="3.0" value="${st.en_ko_line_height || 1.8}" style="width:90px" />
         <button class="primary" id="setEnLhSave">저장</button></div>
-      <div class="muted" style="margin-top:6px">영어 따라 읽기·단어 학습의 본문 줄간격(1.0~3.0). 기본 1.8.</div>
+      <div class="muted" style="margin-top:6px">영어 따라 읽기의 <b>영어</b>·<b>번역(한글)</b> 본문 줄간격(1.0~3.0). 기본 1.8.</div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <h3>영어 · 읽어주기(TTS)</h3>
       <div class="row"><span class="muted">목소리</span>
@@ -1524,12 +1527,14 @@ async function viewSettings() {
     };
     $("#setOcrSave") = null;
     $("#setEnLhSave").onclick = async () => {
-      await _putSettings({ en_line_height: parseFloat($("#setEnLh").value) });
+      await _putSettings({ en_line_height: parseFloat($("#setEnLh").value), en_ko_line_height: parseFloat($("#setEnKoLh").value) });
       $("#setMsg").textContent = "저장했습니다.";
+      viewSettings();
     };
     $("#setVoiceSave").onclick = async () => {
       await _putSettings({ en_tts_voice: $("#setVoice").value, en_tts_rate: parseFloat($("#setTtsRate").value) });
       $("#setMsg").textContent = "저장했습니다.";
+      viewSettings();
     };
     $("#setEngSave").onclick = async () => {
       const pl = { english_pron_engine: $("#setPronEng").value, azure_speech_region: $("#setAzRegion").value.trim() };
