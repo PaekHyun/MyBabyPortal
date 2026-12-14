@@ -143,11 +143,14 @@ def available() -> bool:
 def ocr_image(path: str, lang: str = "eng") -> str:
     """사진 → 텍스트(PaddleOCR). 줄들을 자연스러운 문장으로 병합해 반환.
 
-    한글 경로 대응을 위해 PIL로 읽은 배열을 넘긴다(실패 시 경로 전달로 폴백).
+    snap2read 와 동일하게 **가능하면 파일 경로를 그대로** 넘긴다(Paddle 내부 파이프라인과
+    가장 잘 맞음). 경로가 비ASCII(한글 등)면 cv2.imread 실패를 피하기 위해 PIL 배열을 낸다.
     """
     lang2 = "en" if lang.startswith("eng") else lang
+    src = path
     try:
-        src = _to_bgr_array(path)
+        if not str(path).isascii():
+            src = _to_bgr_array(path)
     except Exception as e:  # noqa: BLE001
         print(f"[ocr] 이미지 읽기 실패({path}): {type(e).__name__}: {e}")
         src = path
