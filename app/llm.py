@@ -235,15 +235,14 @@ def lookup(term: str) -> dict:
 
 
 def describe_picture(base: str, level: int, image_path: str | None = None) -> dict:
-    """그림에 대한 단계별 영어 설명 + 한국어 번역.
+    """그림을 **비전 모델에 직접 보내** 단계별 영어 설명 + 한국어 번역.
 
-    image_path 가 있으면 **비전 모델에 그림을 보내** 설명 생성(진짜 그림 인식).
-    비전 미지원이면 텍스트(base=OCR)로 폴백. level 1=아주 간단 ~ 5=아주 자세.
+    OCR 텍스트 폴백은 쓰지 않는다(그림 모드는 이미지가 있어야 동작).
+    level 1=아주 간단 ~ 5=아주 자세. {ok,text_en,text_ko} 또는 {ok:False,reason}.
     """
-    base = (base or "").strip()
-    has_img = bool(image_path)
-    if not base and not has_img:
-        return {"ok": False, "reason": "empty"}
+    if not image_path:
+        print("[describe] 이미지 없음 → 단계 생성 불가")
+        return {"ok": False, "reason": "no_image"}
     if not is_available("picture"):
         c0 = llm_config()
         print(f"[describe] LLM 미설정/불가(engine={c0['engine'] or 'none'}) → 단계 생성 건너뜀")
@@ -251,32 +250,16 @@ def describe_picture(base: str, level: int, image_path: str | None = None) -> di
     pretty = {1: "one very short phrase (2-4 words)", 2: "one short sentence",
               3: "one clear sentence", 4: "two sentences with detail",
               5: "three or four detailed sentences"}
-    if has_img:
-        sys = ("You are an English teacher for a young child. Look at the PICTURE and describe it in English "
-               "at the requested level. Return ONLY compact JSON: {\"text_en\":\"...\",\"text_ko\":\"...\"} "
-               f"(text_ko = natural Korean translation). Target level {level}: {pretty.get(level, pretty[3])}.")
-        user = "Describe this picture."
-    else:
-        sys = ("You describe a picture for an English learner (child). "
-               "Return ONLY compact JSON: {\"text_en\":\"...\",\"text_ko\":\"...\"}. "
-               f"Target level {level}: {pretty.get(level, pretty[3])}.")
-        user = f"picture: {base[:400]}"
+    sys = ("You are an English teacher for a young child. Look at the PICTURE and describe it in English "
+           "at the requested level. Return ONLY compact JSON: {\"text_en\":\"...\",\"text_ko\":\"...\"} "
+           f"(text_ko = natural Korean translation). Target level {level}: {pretty.get(level, pretty[3])}.")
     try:
-        data = _extract_json(_call(sys, user, "picture", image_path=image_path))
-        print(f"[describe] level={level} OK{' (vision)' if has_img else ' (text)'}")
+        data = _extract_json(_call(sys, "Describe this picture.", "picture", image_path=image_path))
+        print(f"[describe] level={level} OK (vision)")
         return {"ok": True, "text_en": data.get("text_en", ""), "text_ko": data.get("text_ko", "")}
     except Exception as ex:  # noqa: BLE001
-        if has_img:  # 비전 실패 → 텍스트로 재시도
-            print(f"[describe] 비전 실패({type(ex).__name__}) → 텍스트 폴백")
-            try:
-                sys2 = ("You describe a picture for an English learner (child). "
-                        "Return ONLY compact JSON: {\"text_en\":\"...\",\"text_ko\":\"...\"}. "
-                        f"Target level {level}: {pretty.get(level, pretty[3])}.")
-                data = _extract_json(_call(sys2, f"picture: {base[:400]}", "picture"))
-                return {"ok": True, "text_en": data.get("text_en", ""), "text_ko": data.get("text_ko", "")}
-            except Exception as ex2:  # noqa: BLE001
-                return {"ok": False, "reason": "error", "detail": str(ex2)[:200]}
-        return {"ok": False, "reason": "error", "detail": str(ex)[:200]}
+        print(f"[describe] 비전 실패({type(ex).__name__}): {str(ex)[:150]}")
+        return {"ok": False, "reason": "vision_error", "detail": str(ex)[:200]}
 
 
 def translate_en_to_ko(text: str) -> str:

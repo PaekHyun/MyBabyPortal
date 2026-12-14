@@ -209,14 +209,13 @@ def _gen_level(page_id: int, level: int) -> dict | None:
         txt_en, txt_ko, audio = cached["text_en"], cached["text_ko"], cached["audio_path"]
         cached_flag = True
     else:
-        base = (row["ocr_text"] or row["text_en"] or f"picture page {row['page_no']}")
         img_abs = None
         if row["image_path"]:
             try:
                 img_abs = str(utils.abs_path(row["image_path"]))
             except Exception:  # noqa: BLE001
                 img_abs = None
-        r = llm.describe_picture(base, level, image_path=img_abs)
+        r = llm.describe_picture("", level, image_path=img_abs)
         if not r.get("ok"):
             return {"level": level, "ok": False, "reason": r.get("reason", "error")}
         txt_en, txt_ko, audio, cached_flag = r["text_en"], r["text_ko"], None, False
