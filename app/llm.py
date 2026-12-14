@@ -138,6 +138,8 @@ def describe_picture(base: str, level: int) -> dict:
     if not base:
         return {"ok": False, "reason": "empty"}
     if not is_available():
+        c0 = llm_config()
+        print(f"[describe] LLM 미설정/불가(engine={c0['engine'] or 'none'}) → 단계 생성 건너뜀")
         return {"ok": False, "reason": "no_llm"}
     pretty = {1: "one very short phrase (2-4 words)", 2: "one short sentence",
               3: "one clear sentence", 4: "two sentences with detail",
@@ -147,6 +149,7 @@ def describe_picture(base: str, level: int) -> dict:
            f"Target level {level}: {pretty.get(level, pretty[3])}.")
     try:
         data = _extract_json(_call(sys, f"picture: {base[:400]}"))
+        print(f"[describe] level={level} OK")
         return {"ok": True, "text_en": data.get("text_en", ""), "text_ko": data.get("text_ko", "")}
     except Exception as ex:  # noqa: BLE001
         return {"ok": False, "reason": "error", "detail": str(ex)[:200]}
@@ -155,11 +158,18 @@ def describe_picture(base: str, level: int) -> dict:
 def translate_en_to_ko(text: str) -> str:
     """영어 → 한국어 번역(영어Learner 책 문장). LLM 없으면 빈 문자열."""
     t = (text or "").strip()
-    if not t or not is_available():
+    if not t:
+        return ""
+    c = llm_config()
+    if not is_available():
+        print(f"[translate] LLM 미설정/불가(engine={c['engine'] or 'none'}, base={c['base_url'] or '-'}) → 번역 건너뜀")
         return ""
     sys = ("You translate English children's book text into natural Korean. "
            "Return ONLY the Korean translation. No notes, no English, no quoting.")
     try:
-        return (_call(sys, t) or "").strip()
-    except Exception:  # noqa: BLE001
+        out = (_call(sys, t) or "").strip()
+        print(f"[translate] {c['engine']} OK ({len(t)}→{len(out)}자)")
+        return out
+    except Exception as e:  # noqa: BLE001
+        print(f"[translate] 실패 engine={c['engine']} base={c['base_url'] or '-'} : {type(e).__name__}: {e}")
         return ""
