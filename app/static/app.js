@@ -900,11 +900,20 @@ async function enManage() {
           <button class="ghost" data-dbook="${bk.id}" style="padding:1px 4px;color:var(--warn)">✕</button></div>`);
         if (!bo) continue;
         const pgs = (await api(`/english/pages?book_id=${bk.id}`)).pages.slice().sort((x, y) => (x.page_no || 0) - (y.page_no || 0));
+        const badge = (ok, title) => `<span title="${title}: ${ok ? "있음" : "없음"}" style="font-size:12px;opacity:${ok ? 1 : 0.28}">${ok ? "●" : "○"}</span>`;
         for (const pg of pgs) {
           const on = selPage === pg.id;
-          rows.push(`<div style="margin-left:30px;display:flex;align-items:center;gap:6px;padding:1px 0;${on ? "background:var(--accent-soft);border-radius:6px" : ""}">
+          const en = (pg.ocr_text || pg.text_en || "").replace(/\s+/g, " ").trim();
+          const ko = (pg.translation || pg.text_ko || "").trim();
+          const hasImg = !!(pg.image_path && pg.image_path.trim());
+          const hasTts = !!(pg.audio_path && pg.audio_path.trim());
+          rows.push(`<div style="margin-left:30px;display:flex;align-items:center;gap:6px;padding:2px 0;${on ? "background:var(--accent-soft);border-radius:6px" : ""}">
             <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:34px;height:26px;object-fit:cover;border-radius:4px" onerror="this.style.visibility='hidden'">
-            <button class="ghost" data-tsel="${pg.id}" style="padding:1px 4px;font-size:13px">${esc(pg.orig_name || ("p" + (pg.page_no || "")))}</button>
+            <button class="ghost" data-tsel="${pg.id}" style="padding:1px 4px;font-size:13px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(pg.orig_name || ("p" + (pg.page_no || "")))}">${esc(pg.orig_name || ("p" + (pg.page_no || "")))}</button>
+            <span title="OCR/원문: ${esc(en.slice(0, 200))}" style="font-size:12px;color:${en ? "var(--muted,#888)" : "var(--warn)"};max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${en ? esc(en.slice(0, 46)) : "(OCR 없음)"}</span>
+            <span title="그림">🖼</span>${badge(hasImg, "그림")}
+            <span title="번역(한글)">🌐</span>${badge(!!ko, "번역")}
+            <span title="말하기(mp3)">🔊</span>${badge(hasTts, "말하기")}
             <button class="ghost" data-dpage="${pg.id}" style="padding:1px 4px;color:var(--warn)">✕</button></div>`);
         }
       }
