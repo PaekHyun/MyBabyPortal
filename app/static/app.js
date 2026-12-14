@@ -1589,7 +1589,6 @@ async function viewSettings() {
       $("#setMsg").textContent = "저장했습니다.";
       viewSettings();
     };
-    $("#setOcrSave") = null;
     $("#setEnLhSave").onclick = async () => {
       await _putSettings({ en_line_height: parseFloat($("#setEnLh").value), en_ko_line_height: parseFloat($("#setEnKoLh").value) });
       $("#setMsg").textContent = "저장했습니다.";
