@@ -247,9 +247,11 @@ def describe_picture(base: str, level: int, image_path: str | None = None) -> di
         c0 = llm_config()
         print(f"[describe] LLM 미설정/불가(engine={c0['engine'] or 'none'}) → 단계 생성 건너뜀")
         return {"ok": False, "reason": "no_llm"}
-    pretty = {1: "one very short phrase (2-4 words)", 2: "one short sentence",
-              3: "one clear sentence", 4: "two sentences with detail",
-              5: "three or four detailed sentences"}
+    pretty = {1: "one very short phrase (2-4 words)",
+              2: "a short phrase of about 5-6 words",
+              3: "one short simple sentence",
+              4: "one clear sentence",
+              5: "two short sentences with a little detail"}
     sys = ("You are an English teacher for a young child. Look at the PICTURE and describe it in English "
            "at the requested level. Return ONLY compact JSON: {\"text_en\":\"...\",\"text_ko\":\"...\"} "
            f"(text_ko = natural Korean translation). Target level {level}: {pretty.get(level, pretty[3])}.")

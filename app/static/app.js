@@ -811,7 +811,7 @@ let ENVSEL = null;         // 선택한 단어 id
 let ENVBLIND = true;       // 단어 뜻 가리기
 let ENMTREE = {};          // 자료관리 트리 펼침(기본 접힘)
 let ENVBLINDX = 0;         // (예약)
-const LEVEL_HINT = { 1: "아주 간단히", 2: "짧은 문장", 3: "문장 2~3개", 4: "조금 자세히", 5: "아주 자세히" };
+const LEVEL_HINT = { 1: "아주 간단히", 2: "짧은 구", 3: "짧은 문장", 4: "한 문장", 5: "두 문장" };
 async function enManage() {
   const kind = ENMANKIND;                       // read | picture
   const series = await api(`/english/series?kind=${kind}`);
