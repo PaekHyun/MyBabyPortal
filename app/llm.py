@@ -27,19 +27,26 @@ def llm_config() -> dict:
 
 
 def _stage_cfg(n: int) -> dict:
-    """n단계(1~3) LLM 설정. 1단계는 기존 키 그대로, 2/3단계는 접미사 키."""
+    """n단계(1~3) LLM 설정.
+
+    - 1단계: 기존 키(DB `llm_*`) 또는 파일 `llm` 섹션.
+    - 2·3단계: DB `*2`/`*3` 또는 파일 `llm2`/`llm3` 섹션(설정 화면 입력이 우선).
+    """
     from . import config
-    f = config.load_keys().get("llm") or {}
+    f = config.load_keys()
     if n == 1:
-        base = _get("llm_base_url") or f.get("base_url") or f.get("_ollama_base_url") or f.get("_base_url") or ""
-        return {"engine": (_get("english_llm_engine") or f.get("engine") or "none").lower(),
-                "api_key": _get("llm_api_key") or f.get("api_key") or "",
-                "base_url": base, "model": _get("llm_model") or f.get("model") or ""}
+        lf = f.get("llm") or {}
+        base = _get("llm_base_url") or lf.get("base_url") or lf.get("_ollama_base_url") or lf.get("_base_url") or ""
+        return {"engine": (_get("english_llm_engine") or lf.get("engine") or "none").lower(),
+                "api_key": _get("llm_api_key") or lf.get("api_key") or "",
+                "base_url": base, "model": _get("llm_model") or lf.get("model") or ""}
     s = str(n)
-    return {"engine": (_get("english_llm_engine" + s) or "none").lower(),
-            "api_key": _get("llm_api_key" + s) or "",
-            "base_url": _get("llm_base_url" + s) or "",
-            "model": _get("llm_model" + s) or ""}
+    lf = f.get("llm" + s) or {}
+    base = _get("llm_base_url" + s) or lf.get("base_url") or lf.get("_ollama_base_url") or lf.get("_base_url") or ""
+    return {"engine": (_get("english_llm_engine" + s) or lf.get("engine") or "none").lower(),
+            "api_key": _get("llm_api_key" + s) or lf.get("api_key") or "",
+            "base_url": base,
+            "model": _get("llm_model" + s) or lf.get("model") or ""}
 
 
 def _stage_usable(c: dict) -> bool:
