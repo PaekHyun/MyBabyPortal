@@ -43,7 +43,7 @@
 - **API 키 자체**는 `data/secrets/_cred_key.json`(git 제외)에만 저장. `settings`엔 **엔진·폴백 순서**만 기록.
 
 ## 6. 프론트
-- 파일: `app/static/app.js` — `viewSettings()`, `loadCfg()`, `lhOf()`
+- 파일: `app/static/js/settings.js` — `viewSettings()` (공통 유틸 `loadCfg()`, `lhOf()`는 `app/static/js/core.js`)
 - 줄바꿈 표시 공용 헬퍼: `nl2br()` (esc 후 `\n` → `<br>`)
 
 ## 7. 구현 현황 (2026-12-14 · MyBabyPortal)

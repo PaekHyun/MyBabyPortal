@@ -174,7 +174,7 @@ MyBabyPortal/    # 저장소 루트(python serve.py)
 |---|---|
 | `python` 인식 안 됨 | Miniforge Prompt에서 실행 / PATH 확인 / `conda activate mybabyportal` |
 | 실행 시 `ModuleNotFoundError` | `pip install -r requirements.txt` 재실행(가상환경 활성 상태에서) |
-| 화면이 안 바뀜 | **강력 새로고침(F5)** — 프론트 캐시 (`app.js?v=` 올림) |
+| 화면이 안 바뀜 | **강력 새로고침(F5)** — 프론트 캐시 (`index.html`의 `js/main.js?v=` 올림) |
 | 마이크(녹음) 무반응 | 미리보기 창은 마이크 차단 → **http://127.0.0.1:8788** 또는 HTTPS로 직접 열고 "허용" |
 | 폰/태블릿에서 안 열림 | 서버를 `--host 0.0.0.0`으로 실행 + §4.3 방화벽 규칙 추가 |
 | "안전하지 않음" 경고 | §4.2 기기별 인증서 신뢰 등록(폰은 `/api/v1/tls/cert` 내려받기) |

@@ -1,0 +1,43 @@
+// MyBabyPortal SPA 진입점 — 해시 라우팅 + 탭 렌더링.
+// (구 app.js 분할 — 원본 백업: app.js.bak. 모듈 파일은 ./js/ 참고)
+import { $, el, esc, view } from "./core.js";
+import { viewHome } from "./home.js";
+import { viewCalendar } from "./calendar.js";
+import { viewKid } from "./kid.js";
+import { viewParents } from "./parents.js";
+import { viewProgress } from "./progress.js";
+import { viewEnglish } from "./english.js";
+import { viewBoard } from "./board.js";
+import { viewNotes } from "./notes.js";
+import { viewSearch } from "./search.js";
+import { viewAlbum } from "./album.js";
+import { viewSettings } from "./settings.js";
+
+const TABS = [
+  ["home", "홈"], ["calendar", "캘린더"], ["kid", "아이 일기"], ["parents", "부모 일기"],
+  ["progress", "진도"], ["english", "영어"], ["board", "게시판"], ["notes", "노트"],
+  ["search", "검색"], ["album", "앨범"], ["settings", "⚙️"],
+];
+
+function renderTabs() {
+  const cur = location.hash.slice(1) || "home";
+  const nav = $("#tabs");
+  nav.innerHTML = "";
+  for (const [key, label] of TABS) {
+    const b = el(`<button class="${key === cur ? "active" : ""}">${label}</button>`);
+    b.onclick = () => { location.hash = key; };
+    nav.appendChild(b);
+  }
+}
+
+const ROUTES = { home: viewHome, calendar: viewCalendar, kid: viewKid, parents: viewParents, progress: viewProgress, english: viewEnglish, board: viewBoard, notes: viewNotes, search: viewSearch, album: viewAlbum, settings: viewSettings };
+async function route() {
+  renderTabs();
+  const key = (location.hash.slice(1) || new URLSearchParams(location.search).get("view") || "home").split("?")[0];
+  const fn = ROUTES[key] || viewHome;
+  view().innerHTML = `<div class="muted">불러오는 중…</div>`;
+  try { await fn(); } catch (e) { view().innerHTML = `<div class="card" style="color:var(--warn)">오류: ${esc(e.message)}</div>`; }
+  if (key !== "board" && window._sse) { window._sse.close(); window._sse = null; }
+}
+window.addEventListener("hashchange", route);
+route();

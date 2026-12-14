@@ -14,6 +14,12 @@ from . import __version__, config, db
 from .favicon import router as favicon_router
 from .modules import album, board, calendar, diary_kid, diary_parents, english, home, notes, progress, search, settings
 
+# .js MIME 보정: Windows에서는 mimetypes가 레지스트리 때문에 .js를 text/plain으로
+# 잡기도 하는데, 브라우저는 JavaScript가 아닌 MIME의 스크립트/ES 모듈을 실행을 차단한다.
+import mimetypes
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/javascript", ".mjs")
+
 app = FastAPI(title="MyBabyPortal", version=__version__)
 
 # DB 초기화(멱등)

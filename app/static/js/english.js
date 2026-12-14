@@ -1,0 +1,301 @@
+// ── 모듈 6: 영어 — 학습(그림 보고 말하기 / 따라 읽기 / 단어장) ──
+// 자료관리(업로드·트리·OCR·AI 단계)는 english-manage.js 로 분리.
+import { API, $, _cfg, api, el, esc, lhOf, nl2br, post, view } from "./core.js";
+import { enManage } from "./english-manage.js";
+
+let ENSUB = "learn";   // 영어 탭 서브탭: learn(학습) / manage(자료관리)
+let ENPAGE = null;      // 학습 중인 페이지 인덱스
+let ENMODE = "picture";   // 학습 모드: picture / read / vocab
+let ENPLAYERS = {};        // 학습 트리: 시리즈 펼침
+let ENBOOKOPEN = {};       // 학습 트리: 책 펼침(페이지 썸네일)
+let ENLEVEL = 1;           // 그림 모드 단계(1~5)
+let ENVOPEN = {};          // 단어장 A/B/C 펼침(기본 접힘)
+let ENVSEL = null;         // 선택한 단어 id
+let ENVBLIND = true;       // 단어 뜻 가리기
+let ENVBLINDX = 0;         // (예약)
+const LEVEL_HINT = { 1: "아주 간단히", 2: "짧은 구", 3: "짧은 문장", 4: "한 문장", 5: "두 문장" };
+
+export async function viewEnglish() {
+  const v = view();
+  v.innerHTML = `<div class="row" style="margin-bottom:12px" id="enTabs"></div><div id="enBody"></div>`;
+  const tabs = $("#enTabs");
+  for (const [k, label] of [["learn", "🎧 학습"], ["manage", "🗂 자료관리"]]) {
+    const b = el(`<button class="${k === ENSUB ? "active" : ""}">${label}</button>`);
+    b.onclick = () => { ENSUB = k; viewEnglish(); };
+    tabs.appendChild(b);
+  }
+  if (ENSUB === "manage") return await enManage();
+  return await enLearn();
+}
+
+// ── 학습 모드 디스패처(그림 / 따라읽기 / 단어장) ──
+async function enLearn() {
+  const st = await api("/settings").catch(() => ({}));
+  Object.assign(_cfg, st);
+  const body = $("#enBody");
+  body.innerHTML = `<div class="row" style="margin-bottom:12px" id="enModeTabs"></div><div id="enModeBody"></div>`;
+  const tabs = $("#enModeTabs");
+  for (const [k, label] of [["picture", "🖼 그림 보고 말하기"], ["read", "📖 따라 읽기"], ["vocab", "📓 단어장"]]) {
+    const b = el(`<button class="${k === ENMODE ? "active" : ""}">${label}</button>`);
+    b.onclick = () => { ENMODE = k; enLearn(); };
+    tabs.appendChild(b);
+  }
+  if (ENMODE === "vocab") return await enVocab(st);
+  return await enPages(st);
+}
+
+// ── 모드 A/B: 그림 보고 말하기 / 따라 읽기 ──
+async function enPages(st) {
+  const kind = ENMODE === "picture" ? "picture" : "read";   // 모드별 자료 분리
+  const series = await api(`/english/series?kind=${kind}`);
+  const books = await api(`/english/books?kind=${kind}`);
+  const pages = await api(`/english/pages?kind=${kind}`);
+  series.series.sort((x, y) => (x.name || "").localeCompare(y.name || ""));
+  books.books.sort((x, y) => (x.name || "").localeCompare(y.name || ""));
+  const gam = await api("/english/gamification");
+  const body = $("#enModeBody");
+  const list = pages.pages;
+  const speakingOn = !!st.speaking_available;
+  if (!list.length) {
+    body.innerHTML = `<div class="card"><div class="muted">학습할 자료가 없습니다. 🗂 자료관리에서 먼저 추가하세요.</div></div>`;
+    return;
+  }
+  if (ENPAGE == null || ENPAGE >= list.length) ENPAGE = 0;
+  const p = list[ENPAGE];
+  const curBookId = p.book_id;
+  const bookList = list.filter((x) => String(x.book_id) === String(curBookId));
+  const inBookIdx = Math.max(0, bookList.findIndex((x) => x.id === p.id));
+  const bookName = (books.books.find((b) => b.id === p.book_id) || {}).name || "(책)";
+  // 오른쪽 트리: 시리즈 > 책 > (펼치면 페이지 작은 썸네일)
+  const tree = series.series.map((s) => {
+    const bs = books.books.filter((b) => b.series_id === s.id).sort((x, y) => (x.name || "").localeCompare(y.name || ""));
+    if (!bs.length) return "";
+    const open = ENPLAYERS[s.id] !== false;
+    return `<div style="margin-top:4px"><button class="ghost" data-src="${s.id}" style="padding:2px 4px">${open ? "▾" : "▸"} 📚 ${esc(s.name)}</button>` +
+      (open ? bs.map((b) => {
+        const bo = ENBOOKOPEN[b.id] === true;
+        const bpages = list.filter((x) => x.book_id === b.id).sort((a, z) => (a.page_no || 0) - (z.page_no || 0));
+        return `<div style="margin-left:10px"><button class="ghost" data-book="${b.id}" style="padding:1px 4px">${bo ? "▾" : "▸"} 📕 ${esc(b.name)}</button>` +
+          (bo ? bpages.map((pg) => `<div style="margin-left:12px;display:flex;align-items:center;gap:6px;padding:1px 0">
+            <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:34px;height:26px;object-fit:cover;border-radius:4px" onerror="this.style.visibility='hidden'">
+            <button class="ghost" data-go="${pg.id}" style="padding:1px 4px;text-align:left">${esc(pg.orig_name || ("p" + (pg.page_no || "")))}</button></div>`).join("") : "") + `</div>`;
+      }).join("") : "") + `</div>`;
+  }).join("");
+  body.innerHTML = `
+    <div class="grid" style="grid-template-columns:1fr 240px;gap:12px">
+      <div>
+        <div class="card" style="margin-bottom:12px">
+          <div class="row" style="justify-content:space-between">
+            <button class="ghost" id="enPrev" ${(inBookIdx === 0 && !_cfg.en_wrap_pages) ? "disabled" : ""}>◀</button>
+            <b>${esc(bookName)} · ${inBookIdx + 1}/${bookList.length}</b>
+            <button class="ghost" id="enNext" ${(inBookIdx === bookList.length - 1 && !_cfg.en_wrap_pages) ? "disabled" : ""}>▶</button>
+          </div>
+          <div id="enStage" style="margin-top:10px"></div>
+          <div class="row" style="margin-top:10px">
+            <button class="ghost" id="enPlayBtn">🔊 AI가 읽어주기</button>
+            <button class="ghost" id="enStopBtn">⏹ 정지</button>
+            <span class="muted">속도</span>
+            <select id="enRate">
+              <option value="0.8">0.8×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option></select>
+            ${ENMODE === "picture" ? `<span class="muted">단계</span>
+              <select id="enLevel" style="width:96px">${[1, 2, 3, 4, 5].map((l) => `<option value="${l}" ${ENLEVEL === l ? "selected" : ""}>${l}단계</option>`).join("")}</select>
+              <span class="muted">${LEVEL_HINT[ENLEVEL]}</span>` : ""}
+          </div>
+          <div class="row" style="margin-top:8px">
+            <button class="primary" id="enRecBtn" ${speakingOn ? "" : "disabled"}>🎙 녹음 시작</button>
+          </div>
+          <div class="muted" style="margin-top:4px">${speakingOn ? "녹음 후 문법·발음 결과가 표시됩니다." : "설정→영어에서 Azure 발음 API 키를 넣으면 녹음 활성화."}</div>
+          <div id="enResult" style="margin-top:8px"></div>
+        </div>
+        <div class="card"><h3>게이미피케이션</h3>
+          <div>${gam.all.map((g) => `<span class="tag">프로필 ${g.profile_id} · Lv.${g.level} · ${g.points}pt</span>`).join(" ") || "<span class='muted'>기록 없음</span>"}</div></div>
+      </div>
+      <div class="card"><h3>📚 시리즈 / 책</h3>${tree || "<div class='muted'>자료가 없습니다.</div>"}</div>
+    </div>`;
+  const stage = $("#enStage");
+  const img = p.image_path ? `<img class="thumb" style="width:auto;max-width:100%;max-height:420px;height:auto;object-fit:contain" src="${API}/english/pages/${p.id}/image">` : "";
+  if (ENMODE === "picture") {
+    stage.innerHTML = img + `<div class="muted" style="margin-top:6px">사진을 보고 영어로 말해 보세요.</div><div id="enPicText" style="margin-top:8px"></div>`;
+    loadPictureDesc(p, stage);
+  } else {
+    stage.innerHTML = img + `<div class="kid-cover" style="font-size:20px;line-height:${lhOf(_cfg.en_line_height)}">${nl2br(p.ocr_text || "(빈 페이지)")}</div>` +
+      `<div class="muted" style="margin-top:6px;line-height:${lhOf(_cfg.en_ko_line_height, 1.8)}">${nl2br(p.translation || "")}</div>`;
+  }
+  body.querySelectorAll("button[data-src]").forEach((b) => b.onclick = () => { const id = b.dataset.src; ENPLAYERS[id] = ENPLAYERS[id] === false ? true : false; enLearn(); });
+  body.querySelectorAll("[data-book]").forEach((b) => b.onclick = () => {
+    const bid = b.dataset.book;
+    const idx = list.findIndex((x) => String(x.book_id) === String(bid));
+    if (idx >= 0) { ENPAGE = idx; enLearn(); }
+  });
+  body.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => { const i2 = list.findIndex((x) => String(x.id) === String(b.dataset.go)); if (i2 >= 0) { ENPAGE = i2; enLearn(); } });
+  $("#enPrev").onclick = () => {
+    if (inBookIdx <= 0) { if (!_cfg.en_wrap_pages) return; ENPAGE = list.indexOf(bookList[bookList.length - 1]); }
+    else ENPAGE = list.indexOf(bookList[inBookIdx - 1]);
+    enLearn();
+  };
+  $("#enNext").onclick = () => {
+    if (inBookIdx >= bookList.length - 1) { if (!_cfg.en_wrap_pages) return; ENPAGE = list.indexOf(bookList[0]); }
+    else ENPAGE = list.indexOf(bookList[inBookIdx + 1]);
+    enLearn();
+  };
+  $("#enPlayBtn").onclick = async () => {
+    const base = Number(_cfg.en_tts_rate) > 0 ? Number(_cfg.en_tts_rate) : 1.25;  // 기준속도(mp3 생성)
+    const sel = parseFloat($("#enRate").value) || 1;   // 화면 표시 속도(기본 1.0×)
+    const playRate = sel / base;                        // mp3 재생 배속 = 선택/기준
+    const voice = _cfg.en_tts_voice === "male" ? "male" : "female";
+    if (ENMODE === "picture") {
+      const d = await getPictureDesc(p.id, ENLEVEL);   // 캐시/생성
+      const box = stage.querySelector("#enPicText");
+      if (d && box) box.innerHTML = d.text_en ? `<div class="kid-cover" style="font-size:20px;line-height:${lhOf(_cfg.en_line_height)}">${nl2br(d.text_en)}</div>` + (d.text_ko ? `<div class="muted" style="margin-top:4px;line-height:${lhOf(_cfg.en_ko_line_height)}">${nl2br(d.text_ko)}</div>` : "") + `<div class="muted" style="margin-top:4px">${d.cached ? "저장된 설명(캐시)" : "AI가 생성해 저장함"}</div>` : "";
+      if (d && d.text_en) {
+        const la = new Audio(`${API}/english/pages/${p.id}/audio-level/${ENLEVEL}?t=${Date.now()}`);
+        la.playbackRate = playRate;
+        window._enAudio = la;
+        la.play().catch(() => speakText(d.text_en, sel, voice));  // 단계 mp3 없으면 브라우저 TTS
+        return;
+      }
+    }
+    const a = new Audio(`${API}/english/pages/${p.id}/audio`);
+    a.playbackRate = playRate;
+    window._enAudio = a;
+    a.play().catch(() => speakText(p.ocr_text || "", sel, voice));
+  };
+  if ($("#enStopBtn")) $("#enStopBtn").onclick = () => {
+    try { if (window._enAudio) { window._enAudio.pause(); window._enAudio.currentTime = 0; } } catch (e) {}
+    try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {}
+  };
+  if ($("#enLevel")) $("#enLevel").onchange = (ev) => { ENLEVEL = parseInt(ev.target.value, 10); enLearn(); };
+  $("#enRecBtn").onclick = () => {
+    $("#enResult").innerHTML = ENMODE === "picture"
+      ? `<div class="muted">🎙 녹음 → STT → 등급(문법+발음) + 상위 단계 문장 + 다시 듣기 (다음 단계에서 연결)</div>`
+      : `<div class="muted">🎙 녹음 → 정확도 + 발음 점수 (다음 단계에서 연결)</div>`;
+  };
+}
+
+// 그림 보고 말하기: 단계별 AI 설명(서버 캐시 우선)
+async function getPictureDesc(pageId, level) {
+  try { return await api(`/english/describe?page_id=${pageId}&level=${level}`); } catch (e) { return null; }
+}
+async function loadPictureDesc(p, stage) {
+  const box = stage.querySelector("#enPicText");
+  if (!box) return;
+  let d = null;
+  try { d = await api(`/english/describe?page_id=${p.id}&level=${ENLEVEL}`); } catch (e) {}
+  if (d && d.text_en) {
+    box.innerHTML = `<div class="kid-cover" style="font-size:20px;line-height:${lhOf(_cfg.en_line_height)}">${nl2br(d.text_en)}</div>` +
+      (d.text_ko ? `<div class="muted" style="margin-top:4px;line-height:${lhOf(_cfg.en_ko_line_height)}">${nl2br(d.text_ko)}</div>` : "") +
+      `<div class="muted" style="margin-top:4px">${d.cached ? "저장된 설명(캐시)" : "AI가 생성해 저장함"}</div>`;
+  } else {
+    box.innerHTML = `<div class="muted" style="margin-top:6px">사진을 보고 영어로 말해 보세요. "🔊 AI가 읽어주기"를 누르면 ${ENLEVEL}단계 설명을 만들어 저장합니다.</div>`;
+  }
+}
+// ── 모드 C: 단어장 — 검색·저장·A/B/C 트리·단어 학습 ──
+async function enVocab(st) {
+  const vocab = await api("/english/vocabulary");
+  const body = $("#enModeBody");
+  const words = vocab.vocabulary || [];
+  const groups = {};
+  for (const w of words) {
+    const ch = ((w.word || "?").trim().charAt(0) || "?").toUpperCase();
+    (groups[ch] = groups[ch] || []).push(w);
+  }
+  const keys = Object.keys(groups).sort();
+  const tree = keys.map((k) => {
+    const open = ENVOPEN[k] === true;   // 기본 접힘
+    return `<div style="margin-top:4px"><button class="ghost" data-vgrp="${k}" style="padding:2px 4px">${open ? "▾" : "▸"} ${esc(k)} <span class="muted">(${groups[k].length})</span></button>` +
+      (open ? groups[k].slice().sort((a, b) => (a.word || "").localeCompare(b.word || "")).map((w) => `<div style="margin-left:12px"><button class="ghost" data-vocab="${w.id}" style="padding:1px 4px;${ENVSEL === w.id ? "color:var(--accent)" : ""}">${esc(w.word)}</button></div>`).join("") : "") + `</div>`;
+  }).join("") || "<div class='muted'>저장한 단어가 없습니다.</div>";
+  body.innerHTML = `
+    <div class="grid" style="grid-template-columns:1fr 240px;gap:12px">
+      <div>
+        <div class="card"><h3>📖 단어 사전</h3>
+          <div class="row"><input class="grow" id="enDictQ" placeholder="한글 또는 영어 (예: 요구하다 / require)"><button class="primary" id="enDictGo">검색</button></div>
+          <div id="enDictRes" style="margin-top:8px"></div>
+        </div>
+        <div class="card" style="margin-top:12px" id="enStudy"></div>
+      </div>
+      <div class="card"><h3>📓 단어장</h3>${tree}</div>
+    </div>`;
+  body.querySelectorAll("[data-vgrp]").forEach((b) => b.onclick = () => { const k = b.dataset.vgrp; ENVOPEN[k] = ENVOPEN[k] !== true; enLearn(); });
+  body.querySelectorAll("[data-vocab]").forEach((b) => b.onclick = () => { ENVSEL = parseInt(b.dataset.vocab, 10); enLearn(); });
+  $("#enDictQ").onkeydown = (ev) => { if (ev.key === "Enter") dictSearch(); };
+  $("#enDictGo").onclick = () => dictSearch();
+  await renderStudy(words.find((w) => w.id === ENVSEL));
+
+  async function dictSearch() {
+    const q = $("#enDictQ").value.trim(); if (!q) return;
+    $("#enDictRes").innerHTML = `<div class="muted">검색 중…</div>`;
+    try {
+      const d = await api(`/english/dict?q=${encodeURIComponent(q)}`);
+      if (!d.entries.length && !d.en_defs.length) {
+        $("#enDictRes").innerHTML = `<div class="muted">결과 없음${d.llm_reason === "no_llm" ? " — 설정→영어에서 LLM 키를 넣으세요" : ""}</div>`;
+        return;
+      }
+      const fromKorean = !!(d.entries[0] && d.entries[0].term_en);
+      const rows = d.entries.map((en) => {
+        const w = en.term_en || q;
+        return `<div class="card" style="margin:6px 0">
+          <div class="row"><b>${esc(w)}</b> <span class="tag">${esc(en.pos || "")}</span>
+            <button class="ghost" data-savew="${esc(w)}" style="margin-left:auto">＋ 저장</button></div>
+          <div>${esc(en.meaning_ko || "")}</div>
+          ${en.example_en ? `<div class="muted" style="margin-top:2px">e.g. ${esc(en.example_en)}${en.example_ko ? " — " + esc(en.example_ko) : ""}</div>` : ""}</div>`;
+      }).join("");
+      const edef = d.en_defs.length ? `<div class="card" style="margin:6px 0"><div class="muted">영영 (dictionaryapi.dev)</div>${d.en_defs.map((x) => `<div><span class="tag">${esc(x.pos)}</span> ${esc(x.definition)}</div>`).join("")}</div>` : "";
+      $("#enDictRes").innerHTML = rows + edef;
+      $("#enDictRes").querySelectorAll("[data-savew]").forEach((b) => b.onclick = async () => {
+        const w = b.dataset.savew;
+        let meanings, endefs;
+        if (fromKorean) {
+          const e = d.entries.find((x) => (x.term_en || "") === w) || d.entries[0];
+          meanings = [{ meaning: e.meaning_ko || "", example_en: e.example_en || "", example_ko: e.example_ko || "", pos: e.pos || "" }];
+          endefs = [];   // 영영은 저장 후 detail 로 채움(dictionaryapi)
+        } else {
+          meanings = d.entries.map((e) => ({ meaning: e.meaning_ko || "", example_en: e.example_en || "", example_ko: e.example_ko || "", pos: e.pos || "" }));
+          endefs = d.en_defs || [];
+        }
+        const r = await post("/english/vocabulary", { word: w, meaning: (meanings[0] || {}).meaning || "", meanings, en_defs: endefs });
+        try { await api(`/english/vocabulary/${r.id}/detail`); } catch (e) {}
+        ENVSEL = r.id;
+        enLearn();
+      });
+    } catch (e) { $("#enDictRes").innerHTML = `<div class="muted">검색 실패</div>`; }
+  }
+
+  async function renderStudy(w) {
+    const box = $("#enStudy");
+    if (!w) { box.innerHTML = `<div class="muted">오른쪽 단어장에서 단어를 선택하세요.</div>`; return; }
+    let det;
+    try { det = await api(`/english/vocabulary/${w.id}/detail`); } catch (e) { det = { word: w.word, meanings: [], en_defs: [] }; }
+    box.innerHTML = `<div class="row" style="justify-content:space-between">
+        <h3 style="margin:0">📝 단어 학습</h3>
+        <button class="ghost" id="enVPlay">🔊 재생</button></div>
+      <div style="font-size:24px;margin:8px 0">${esc(det.word)}</div>
+      <label class="tag"><input type="checkbox" id="enVBlind" style="width:auto" ${ENVBLIND ? "checked" : ""}> 뜻 가리기</label>
+      <div id="enVBody" class="${ENVBLIND ? "blind" : ""}" style="margin-top:8px">
+        <div class="muted">영영</div>
+        <ol>${(det.en_defs || []).map((x) => `<li>${x.pos ? `<span class="tag">${esc(x.pos)}</span> ` : ""}${esc(x.definition || "")}${x.example ? `<div class="muted">${esc(x.example)}</div>` : ""}</li>`).join("") || "<li class='muted'>없음</li>"}</ol>
+        <div class="muted">영한</div>
+        <ol>${(det.meanings || []).map((x) => `<li>${esc(x.meaning || "")}${x.example_en ? `<div class="muted">${esc(x.example_en)}${x.example_ko ? " — " + esc(x.example_ko) : ""}</div>` : ""}</li>`).join("") || "<li class='muted'>없음</li>"}</ol>
+      </div>`;
+    $("#enVPlay").onclick = () => { try { const u = new SpeechSynthesisUtterance(det.word); u.lang = "en-US"; speechSynthesis.speak(u); } catch (e) {} };
+    $("#enVBlind").onchange = (ev) => { ENVBLIND = ev.target.checked; $("#enVBody").classList.toggle("blind", ENVBLIND); };
+  }
+}
+
+// 브라우저 TTS 폴백 — 서버 TTS 음성이 없을 때도 읽어준다(AI가 읽어주기).
+function speakText(text, rate, voice) {
+  try {
+    const s = (text || "").replace(/\s+/g, " ").trim();
+    if (!s || !window.speechSynthesis) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(s);
+    u.lang = "en-US"; u.rate = Math.max(0.1, rate || 1);
+    try {
+      const want = voice === "male" ? /male|guy|david|mark|george|fred|daniel|james/i : /female|zira|samantha|victoria|susan|aria|jenny|heami|sunhi/i;
+      const vs = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang));
+      const pick = vs.find((v) => want.test(v.name));
+      if (pick) u.voice = pick;
+    } catch (e) {}
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
