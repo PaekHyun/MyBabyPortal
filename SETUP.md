@@ -244,7 +244,17 @@ python -c "import cv2; print('cv2', cv2.__version__)"
 ### 12.1 OCR (사진 → 영어 텍스트) — PaddleOCR
 - **PaddleOCR 전용**. GPU/CPU 중 **하나만** 설치합니다(런타임 전환 불가, 동시 설치 불가). 파일로 분리되어 있습니다.
   - **CPU**: `pip install -r requirements-ocr-cpu.txt`
-  - **GPU(NVIDIA/CUDA)**: `pip install -r requirements-ocr-gpu.txt` — 파일 안의 `cu126` 인덱스를 **PC CUDA에 맞게** 수정(확인: `nvidia-smi`)
+  - **GPU(NVIDIA)**: `pip install -r requirements-ocr-gpu.txt` — ⚠️ **CUDA 인덱스는 GPU 세대에 맞춰야** 합니다. 맞지 않으면 커널이 로드되지 않습니다.
+
+    | GPU | Compute Capability | 인덱스 |
+    |---|---|---|
+    | **RTX 50 시리즈**(5090/5080/**5070Ti** … Blackwell) | **sm_120** | **cu129** |
+    | RTX 30/40 시리즈(Ada/Ampere) | sm_86/89 | cu126 |
+    | CUDA 11.x 이하 | — | cu118 |
+
+    - RTX 50에 cu126/cu118을 쓰면 `compute capability 120 not supported` 또는 `Mismatched GPU Architecture ... was compiled for 75 80 86 89, but your current GPU is 120` 오류가 납니다. → **cu129** 로 재설치.
+    - 확인: `python -c "import paddle; print(paddle.utils.run_check())"` → `PaddlePaddle works well on 1 GPU` 나오면 정상.
+    - 앱은 **기본 CPU** 로 실행합니다. GPU를 쓰려면 `PORTAL_OCR_DEVICE=gpu` 로 띄우세요(맞지 않으면 자동 CPU 폴백).
 - 설치 후 **첫 OCR 호출 시 모델을 내려받습니다**(인터넷 필요).
 - **모델은 프로세스당 1회만 로드됩니다**(startup 시 캐시) — 매 요청마다 재로딩하지 않습니다.
   - 그래서 첫 OCR만 몇 초 느리고, 이후에는 빠릅니다. 로그에 `Model files already exist. Using cached files.` 가 **OCR 건마다 보이면 비정상** — 서버를 재시작(코드 업데이트 후)하세요.

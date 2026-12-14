@@ -49,7 +49,7 @@ python serve.py https           # https://<LAN-IP>:8788
 → 브라우저에서 http://127.0.0.1:8788 (자세한 내용은 [SETUP.md](SETUP.md))
 
 
-> **OCR(따라 읽기)**: GPU/CPU 중 하나만 — `pip install -r requirements-ocr-cpu.txt`(CPU) 또는 `-r requirements-ocr-gpu.txt`(GPU, CUDA 인덱스 수정). 미설치면 OCR은 동작하지 않습니다.
+> **OCR(따라 읽기)**: GPU/CPU 중 하나만 — `pip install -r requirements-ocr-cpu.txt`(CPU) 또는 `-r requirements-ocr-gpu.txt`(GPU). ⚠️ **RTX 50 시리즈(5090/5080/5070Ti, sm_120)는 cu129** 인덱스 필수(cu126/cu118은 커널 미지원). 앱은 기본 CPU, GPU는 `PORTAL_OCR_DEVICE=gpu`. 미설치면 OCR 미동작.
 
 ## 5. 폴더 구조
 ```
