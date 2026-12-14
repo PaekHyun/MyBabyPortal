@@ -242,19 +242,45 @@ python -c "import cv2; print('cv2', cv2.__version__)"
 **그림 보고 말하기**는 그림을 **비전 모델에 직접 보내** 1~5단계 설명을 만듭니다(OCR 사용 안 함).
 
 ### 12.1 OCR (사진 → 영어 텍스트) — PaddleOCR
-- **PaddleOCR 전용**. GPU/CPU 중 **하나만** 설치합니다(런타임 전환 불가, 동시 설치 불가). 파일로 분리되어 있습니다.
-  - **CPU**: `pip install -r requirements-ocr-cpu.txt`
-  - **GPU(NVIDIA)**: `pip install -r requirements-ocr-gpu.txt` — ⚠️ **CUDA 인덱스는 GPU 세대에 맞춰야** 합니다. 맞지 않으면 커널이 로드되지 않습니다.
+- **PaddleOCR 전용**. GPU/CPU 중 **하나만** 설치합니다(런타임 전환 불가, 동시 설치 불가).
+- **CPU만 쓸 경우**
+  ```powershell
+  pip install -r requirements-ocr-cpu.txt          # paddlepaddle==3.3.1 + paddleocr==3.7.0
+  ```
+  - 정확도는 GPU와 동일. 페이지당 2~8초.
+- **GPU(NVIDIA) 설치**
+  1. **내 GPU 세대 확인**(Compute Capability):
+     ```powershell
+     nvidia-smi                      # GPU 이름·드라이버 확인
+     python -c "import torch; print(torch.cuda.get_device_capability())"   # (설치돼 있으면) sm_XX
+     ```
+     또는 [GPU 세대표]로 이름으로 판단(아래).
+  2. **아래 표에서 내 GPU 줄의 명령**을 그대로 실행(⚠️ **내 CUDA 세대에 맞는 인덱스**여야 합니다):
 
-    | GPU | Compute Capability | 인덱스 |
-    |---|---|---|
-    | **RTX 50 시리즈**(5090/5080/**5070Ti** … Blackwell) | **sm_120** | **cu129** |
-    | RTX 30/40 시리즈(Ada/Ampere) | sm_86/89 | cu126 |
-    | CUDA 11.x 이하 | — | cu118 |
+     | GPU | Compute Capability | 설치 명령 |
+     |---|---|---|
+     | **RTX 50 시리즈**(5090/5080/**5070Ti** … Blackwell) | **sm_120** | `pip install paddlepaddle-gpu==3.2.1 -i https://www.paddlepaddle.org.cn/packages/stable/cu129/` |
+     | **RTX 30/40 시리즈**(3070Ti/3080/**4090** … Ampere·Ada) | sm_86/89 | `pip install paddlepaddle-gpu==3.2.1 -i https://www.paddlepaddle.org.cn/packages/stable/cu126/` |
+     | **Pascal/Volta 등 구형**(CUDA 11.x) | sm_60~70 | `pip install paddlepaddle-gpu==3.2.1 -i https://www.paddlepaddle.org.cn/packages/stable/cu118/` |
 
-    - RTX 50에 cu126/cu118을 쓰면 `compute capability 120 not supported` 또는 `Mismatched GPU Architecture ... was compiled for 75 80 86 89, but your current GPU is 120` 오류가 납니다. → **cu129** 로 재설치.
-    - 확인: `python -c "import paddle; print(paddle.utils.run_check())"` → `PaddlePaddle works well on 1 GPU` 나오면 정상.
-    - 앱은 **기본 CPU** 로 실행합니다. GPU를 쓰려면 `PORTAL_OCR_DEVICE=gpu` 로 띄우세요(맞지 않으면 자동 CPU 폴백).
+  3. **PaddleOCR 설치**:
+     ```powershell
+     pip install paddleocr==3.7.0
+     ```
+     (또는 위 두 단계를 `pip install -r requirements-ocr-gpu.txt` 한 번으로 — 단, 파일 안 `--extra-index-url` 의 **cu번호를 내 GPU 세대에 맞게** 수정)
+  4. **GPU 인식 확인 — `works well on 1 GPU` 가 나와야 정상**:
+     ```powershell
+     python -c "import paddle; paddle.utils.run_check()"
+     ```
+     ```
+     PaddlePaddle works well on 1 GPU.        ← 정상(GPU)
+     (또는) PaddlePaddle is installed successfully on CPU.   ← CPU 로 잡힘
+     ```
+
+  - **Paddle 3.x 휠은 CUDA 런타임·cuDNN을 자체 포함** → 시스템 CUDA Toolkit/cuDNN 설치는 **불필요**(직접 컴파일할 때만 필요).
+  - ⚠️ **RTX 50(sm_120)에 cu126/cu118을 쓰면 커널이 로드되지 않습니다**: `Mismatched GPU Architecture ... compiled for 75 80 86 89, but your current GPU is 120` / `compute capability 120 not supported` → **cu129** 로 재설치.
+  - `www.paddlepaddle.org.cn` 접속이 막히면 임시로 **CPU 빌드**(`pip install paddlepaddle==3.3.1`)로 동작(정확도 동일, 속도만 차이).
+  - 앱은 **기본 CPU** 로 실행합니다. GPU를 쓰려면 `PORTAL_OCR_DEVICE=gpu` 로 띄우세요(맞지 않으면 자동 CPU 폴백).
 - 설치 후 **첫 OCR 호출 시 모델을 내려받습니다**(인터넷 필요).
 - **모델은 프로세스당 1회만 로드됩니다**(startup 시 캐시) — 매 요청마다 재로딩하지 않습니다.
   - 그래서 첫 OCR만 몇 초 느리고, 이후에는 빠릅니다. 로그에 `Model files already exist. Using cached files.` 가 **OCR 건마다 보이면 비정상** — 서버를 재시작(코드 업데이트 후)하세요.
