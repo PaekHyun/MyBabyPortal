@@ -32,9 +32,12 @@ class _PaddleNoise(logging.Filter):
 for _n in ("paddlex", "paddleocr", "ppocr"):
     logging.getLogger(_n).addFilter(_PaddleNoise())
 
-# 프로세스당 1회 생성한 PaddleOCR 엔진 캐시(lang 별). 동시 요청 시 중복 로딩 방지 락.
+# 프로세스당 1회 생성한 PaddleOCR 엔진 캐시((lang,device) 별). 동시 요청 시 중복 로딩 방지 락.
 _ENGINES: dict = {}
 _LOCK = threading.Lock()
+# OCR 실행 장치: ''(미지정=Paddle 기본) / 'cpu' / 'gpu'. env PORTAL_OCR_DEVICE 로 강제 가능.
+_DEVICE: str = os.environ.get("PORTAL_OCR_DEVICE", "")
+_GPU_OK = None   # None=미확인, False=GPU 실패(CPU 사용)
 
 
 def merge_lines(raw: str, width: int = 88) -> str:
@@ -58,17 +61,39 @@ def merge_lines(raw: str, width: int = 88) -> str:
     return "\n".join(out)
 
 
-def _get_engine(lang: str = "en"):
-    """PaddleOCR 엔진을 lang 별로 1회만 생성해 재사용(모델 재로딩 방지)."""
-    if lang in _ENGINES:
-        return _ENGINES[lang]
+def _get_engine(lang: str = "en", device: str | None = None):
+    """PaddleOCR 엔진을 (lang, device) 별로 1회만 생성해 재사용(모델 재로딩 방지).
+
+    device: None(기본: Paddle 기본값=GPU) / "cpu" / "gpu".
+    """
+    key = (lang, device or "default")
+    if key in _ENGINES:
+        return _ENGINES[key]
     with _LOCK:
-        if lang in _ENGINES:            # 다른 스레드가 먼저 만들었으면 재사용
-            return _ENGINES[lang]
+        if key in _ENGINES:
+            return _ENGINES[key]
         from paddleocr import PaddleOCR
-        eng = PaddleOCR(use_textline_orientation=True, lang=lang, use_doc_unwarping=False, enable_mkldnn=False)
-        _ENGINES[lang] = eng
+        kw = dict(use_textline_orientation=True, lang=lang, use_doc_unwarping=False, enable_mkldnn=False)
+        if device:
+            kw["device"] = device
+        eng = PaddleOCR(**kw)
+        _ENGINES[key] = eng
         return eng
+
+
+def _predict(eng, src):
+    try:
+        result = eng.predict(src)
+        lines = []
+        for res in result or []:
+            try:
+                lines.extend(res["rec_texts"])
+            except Exception:  # noqa: BLE001
+                pass
+        return "\n".join(lines).strip()
+    except AttributeError:
+        result = eng.ocr(src, cls=True)
+        return "\n".join(it[1][0] for page in (result or []) for it in (page or []) if it).strip()
 
 
 def _to_bgr_array(path: str):
@@ -85,20 +110,23 @@ def _to_bgr_array(path: str):
 
 
 def _ocr_paddle(src, lang: str = "en") -> str:
-    """src: 파일경로(str) 또는 BGR ndarray."""
-    eng = _get_engine(lang)
+    """src: 파일경로(str) 또는 BGR ndarray.
+
+    GPU가 설치돼 있어도 이 GPU 아키텍처를 지원하지 않으면('unsupported gpu architecture')
+    자동으로 CPU로 폴백한다.
+    """
+    global _DEVICE, _GPU_OK
+    dev = _DEVICE or (None if _GPU_OK is not False else "cpu")
     try:
-        result = eng.predict(src)
-        lines = []
-        for res in result or []:
-            try:
-                lines.extend(res["rec_texts"])
-            except Exception:  # noqa: BLE001
-                pass
-        return "\n".join(lines).strip()
-    except AttributeError:
-        result = eng.ocr(src, cls=True)
-        return "\n".join(it[1][0] for page in (result or []) for it in (page or []) if it).strip()
+        return _predict(_get_engine(lang, dev), src)
+    except Exception as e:  # noqa: BLE001
+        msg = str(e).lower()
+        if _GPU_OK is not False and ("gpu" in msg and ("architect" in msg or "unsupported" in msg or "not supported" in msg)):
+            print(f"[ocr] GPU 미지원({e}) → CPU 폴백")
+            _GPU_OK = False
+            _DEVICE = "cpu"
+            return _predict(_get_engine(lang, "cpu"), src)
+        raise
 
 
 def available() -> bool:
