@@ -915,6 +915,18 @@ async function enManage() {
             <span title="번역(한글)">🌐</span>${badge(!!ko, "번역")}
             <span title="말하기(mp3)">🔊</span>${badge(hasTts, "말하기")}
             <button class="ghost" data-dpage="${pg.id}" style="padding:1px 4px;color:var(--warn)">✕</button></div>`);
+          if (isPic && on) {
+            const lv = (await api(`/english/pages/${pg.id}/levels`)).levels || [];
+            const byL = {}; lv.forEach((x) => byL[x.level] = x);
+            for (let l = 1; l <= 5; l++) {
+              const d = byL[l];
+              const txt = d && d.text_en ? esc(String(d.text_en).replace(/\s+/g, " ").slice(0, 50)) : "(없음)";
+              rows.push(`<div style="margin-left:54px;display:flex;align-items:center;gap:6px;padding:1px 0;font-size:13px">
+                <span style="width:34px" class="muted">${l}단계</span>
+                <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:${d && d.text_en ? "inherit" : "var(--warn)"}" title="${d && d.text_en ? esc(d.text_en) : ""}">${txt}</span>
+                <span title="말하기(mp3)">🔊</span>${badge(!!(d && d.has_audio), "단계 mp3")}</div>`);
+            }
+          }
         }
       }
     }

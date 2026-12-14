@@ -323,6 +323,17 @@ def describe(page_id: int, level: int = 3):
             "text_en": res["text_en"], "text_ko": res["text_ko"], "audio": res.get("audio", False)}
 
 
+@router.get("/pages/{pid}/levels")
+def list_levels(pid: int):
+    """그림 모드: 페이지의 1~5단계 설명·오디오 유무 목록."""
+    rows = db.query("SELECT level, text_en, text_ko, audio_path FROM english_phrase_cache WHERE page_id=? ORDER BY level", (pid,))
+    return {"levels": [
+        {"level": r["level"], "text_en": r["text_en"], "text_ko": r["text_ko"],
+         "has_audio": bool(r["audio_path"] and str(r["audio_path"]).strip())}
+        for r in rows
+    ]}
+
+
 @router.get("/pages/{pid}/audio-level/{level}")
 def get_level_audio(pid: int, level: int):
     """그림 단계별 TTS mp3 서빙."""
