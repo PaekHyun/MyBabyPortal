@@ -121,8 +121,10 @@ def _ocr_paddle(src, lang: str = "en") -> str:
         return _predict(_get_engine(lang, dev), src)
     except Exception as e:  # noqa: BLE001
         msg = str(e).lower()
-        if _GPU_OK is not False and ("gpu" in msg and ("architect" in msg or "unsupported" in msg or "not supported" in msg)):
-            print(f"[ocr] GPU 미지원({e}) → CPU 폴백")
+        is_gpu_err = ("gpu" in msg or "cuda" in msg or "cudnn" in msg or "architect" in msg
+                      or "not supported" in msg or "no kernel" in msg)
+        if _GPU_OK is not False and dev != "cpu" and is_gpu_err:
+            print(f"[ocr] GPU 미지원/오류({e}) → CPU 폴백")
             _GPU_OK = False
             _DEVICE = "cpu"
             return _predict(_get_engine(lang, "cpu"), src)
