@@ -248,6 +248,8 @@ python -c "import cv2; print('cv2', cv2.__version__)"
   pip install -r requirements-ocr-cpu.txt          # paddlepaddle==3.3.1 + paddleocr==3.7.0
   ```
   - 정확도는 GPU와 동일. 페이지당 2~8초.
+  - **AMD(라이젠 등)·Intel 내장 그래픽은 CUDA가 아니어서 Paddle GPU 빌드를 쓸 수 없습니다** → CPU로. (예: Ryzen 7640HS + Radeon 760M → CPU)
+  - AMD용 ROCm 빌드가 있으나 **Linux 전용**이고 Windows·내장 그래픽은 사실상 미지원.
 - **GPU(NVIDIA) 설치**
   1. **내 GPU 세대 확인**(Compute Capability):
      ```powershell
