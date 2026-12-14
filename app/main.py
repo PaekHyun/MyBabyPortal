@@ -103,6 +103,26 @@ class _NoGracefulNoise(_logging.Filter):
 _logging.getLogger("uvicorn.error").addFilter(_NoGracefulNoise())
 
 
+@app.on_event("startup")
+async def _warmup_ocr():
+    """PaddleOCR 엔진·모델을 시작 시 백그라운드로 1회 미리 로드한다.
+
+    - 첫 업로드가 느리지 않고, 모델 캐시 로그도 시작 시 한 번만 나온다(이후 재로딩 없음).
+    - Paddle 미설치면 조용히 건너뛴다.
+    """
+    import threading
+
+    def _warm():
+        try:
+            from . import ocr
+            if ocr.available():
+                ocr._get_engine("en")
+        except Exception:  # noqa: BLE001
+            pass
+
+    threading.Thread(target=_warm, daemon=True).start()
+
+
 @app.get("/api/health")
 def health():
     return {"ok": True, "version": __version__}

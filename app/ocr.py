@@ -11,9 +11,26 @@ import os
 import re
 import textwrap
 import threading
+import logging
 
 # PaddleOCR 3.x: 매 호출마다 모델 소스 연결 체크로 수 초 지연 → 생략(캐시된 모델 사용)
 os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
+
+# PaddleX/PaddleOCR 잡음 로그 억제('Model files already exist ...' 등 INFO).
+# 이 메시지는 "다운로드"가 아니라 "이미 있음 → 캐시 사용" 안내일 뿐이다.
+# 레벨을 WARNING 으로 올리고, 해당 문구는 필터로도 차단한다.
+for _n in ("paddlex", "paddleocr", "ppocr", "paddle"):
+    logging.getLogger(_n).setLevel(logging.WARNING)
+
+
+class _PaddleNoise(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        m = record.getMessage()
+        return not ("Model files already exist" in m or "To redownload" in m)
+
+
+for _n in ("paddlex", "paddleocr", "ppocr"):
+    logging.getLogger(_n).addFilter(_PaddleNoise())
 
 # 프로세스당 1회 생성한 PaddleOCR 엔진 캐시(lang 별). 동시 요청 시 중복 로딩 방지 락.
 _ENGINES: dict = {}
