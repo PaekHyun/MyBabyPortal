@@ -1102,7 +1102,13 @@ async function enPages(st) {
       const d = await getPictureDesc(p.id, ENLEVEL);   // 캐시/생성
       const box = stage.querySelector("#enPicText");
       if (d && box) box.innerHTML = d.text_en ? `<div class="kid-cover" style="font-size:20px;line-height:${lhOf(_cfg.en_line_height)}">${nl2br(d.text_en)}</div>` + (d.text_ko ? `<div class="muted" style="margin-top:4px;line-height:${lhOf(_cfg.en_ko_line_height)}">${nl2br(d.text_ko)}</div>` : "") + `<div class="muted" style="margin-top:4px">${d.cached ? "저장된 설명(캐시)" : "AI가 생성해 저장함"}</div>` : "";
-      if (d && d.text_en) { speakText(d.text_en, sel, voice); return; }
+      if (d && d.text_en) {
+        const la = new Audio(`${API}/english/pages/${p.id}/audio-level/${ENLEVEL}?t=${Date.now()}`);
+        la.playbackRate = playRate;
+        window._enAudio = la;
+        la.play().catch(() => speakText(d.text_en, sel, voice));  // 단계 mp3 없으면 브라우저 TTS
+        return;
+      }
     }
     const a = new Audio(`${API}/english/pages/${p.id}/audio`);
     a.playbackRate = playRate;

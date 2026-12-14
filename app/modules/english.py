@@ -194,24 +194,39 @@ def create_page(payload: dict):
 
 
 def _gen_level(page_id: int, level: int) -> dict | None:
-    """한 단계 생성·저장(캐시 있으면 재사용). 성공 시 결과 dict."""
+    """한 단계 생성·저장(캐시 재사용). 텍스트(text_en/ko) + **TTS mp3** 를 함께 저장."""
     row = db.query_one("SELECT * FROM english_pages WHERE id=?", (page_id,))
     if not row:
         return None
     cached = db.query_one("SELECT * FROM english_phrase_cache WHERE page_id=? AND level=?", (page_id, level))
     if cached and cached["text_en"]:
-        return {"level": level, "text_en": cached["text_en"], "text_ko": cached["text_ko"], "cached": True}
-    base = (row["ocr_text"] or row["text_en"] or f"picture page {row['page_no']}")
-    r = llm.describe_picture(base, level)
-    if not r.get("ok"):
-        return {"level": level, "ok": False, "reason": r.get("reason", "error")}
-    with db.tx() as c:
-        c.execute("INSERT INTO english_phrase_cache(page_id, level, text_en, text_ko, created_at) "
-                  "VALUES (?,?,?,?,?) ON CONFLICT(page_id, level) DO UPDATE SET text_en=excluded.text_en, "
-                  "text_ko=excluded.text_ko",
-                  (page_id, level, r["text_en"], r["text_ko"], utils.now_iso()))
-        c.execute("UPDATE english_pages SET text_en=?, text_ko=? WHERE id=?", (r["text_en"], r["text_ko"], page_id))
-    return {"level": level, "text_en": r["text_en"], "text_ko": r["text_ko"], "cached": False}
+        txt_en, txt_ko, audio = cached["text_en"], cached["text_ko"], cached["audio_path"]
+        cached_flag = True
+    else:
+        base = (row["ocr_text"] or row["text_en"] or f"picture page {row['page_no']}")
+        r = llm.describe_picture(base, level)
+        if not r.get("ok"):
+            return {"level": level, "ok": False, "reason": r.get("reason", "error")}
+        txt_en, txt_ko, audio, cached_flag = r["text_en"], r["text_ko"], None, False
+        with db.tx() as c:
+            c.execute("INSERT INTO english_phrase_cache(page_id, level, text_en, text_ko, created_at) "
+                      "VALUES (?,?,?,?,?) ON CONFLICT(page_id, level) DO UPDATE SET text_en=excluded.text_en, "
+                      "text_ko=excluded.text_ko",
+                      (page_id, level, txt_en, txt_ko, utils.now_iso()))
+            c.execute("UPDATE english_pages SET text_en=?, text_ko=? WHERE id=?", (txt_en, txt_ko, page_id))
+    # ── 단계별 TTS mp3 생성(아직 없으면) — 따라읽기와 동일 기준속도(en_tts_rate) ──
+    if txt_en and not audio:
+        bk = db.query_one("SELECT series_id, kind FROM english_books WHERE id=?", (row["book_id"],))
+        sid = (bk["series_id"] if bk else 0) or 0
+        meta = utils.save_upload("english", f"p{page_id}_L{level}.mp3", b"",
+                                 "그림보고말하기", str(sid), str(row["book_id"] or 0), "tts")
+        if _tts_edge_sync(txt_en, str(utils.abs_path(meta["rel_path"])),
+                          voice=_tts_voice_name(), rate=_tts_rate_str()):
+            with db.tx() as c:
+                c.execute("UPDATE english_phrase_cache SET audio_path=? WHERE page_id=? AND level=?",
+                          (meta["rel_path"], page_id, level))
+            audio = meta["rel_path"]
+    return {"level": level, "text_en": txt_en, "text_ko": txt_ko, "audio": bool(audio), "cached": cached_flag}
 
 
 def _gen_levels(page_id: int, levels=(1, 2, 3, 4, 5)) -> list:
@@ -220,12 +235,13 @@ def _gen_levels(page_id: int, levels=(1, 2, 3, 4, 5)) -> list:
 
 @router.post("/pages/{pid}/describe-all")
 def describe_all(pid: int):
-    """AI로 읽어주기: 한 페이지의 1~5단계를 한 번에 생성·저장."""
+    """AI로 읽어주기: 한 페이지의 1~5단계 텍스트 + TTS mp3를 한 번에 생성·저장."""
     if not db.query_one("SELECT id FROM english_pages WHERE id=?", (pid,)):
         raise HTTPException(404, "page not found")
     out = _gen_levels(pid)
     ok = sum(1 for x in out if x.get("text_en"))
-    return {"ok": True, "levels": out, "done": ok}
+    aud = sum(1 for x in out if x.get("audio"))
+    return {"ok": True, "levels": out, "done": ok, "audio": aud}
 
 
 def _tts_voice_name() -> str:
@@ -284,26 +300,28 @@ def _process_page(pid: int, kind: str = "read", describe: bool = False, force: b
 
 @router.get("/describe")
 def describe(page_id: int, level: int = 3):
-    """그림 보고 말하기: (페이지×단계) AI 설명. 캐시 있으면 재생성 없이 반환, 없으면 LLM 생성 후 저장."""
+    """그림 보고 말하기: (페이지×단계) AI 설명 + TTS mp3. 캐시 있으면 재사용."""
     row = db.query_one("SELECT * FROM english_pages WHERE id=?", (page_id,))
     if not row:
         raise HTTPException(404, "page not found")
     level = max(1, min(5, int(level)))
-    cached = db.query_one("SELECT * FROM english_phrase_cache WHERE page_id=? AND level=?", (page_id, level))
-    if cached and cached["text_en"]:
-        return {"cached": True, "level": level, "text_en": cached["text_en"],
-                "text_ko": cached["text_ko"], "audio_path": cached["audio_path"]}
-    base = (row["ocr_text"] or row["text_en"] or f"picture page {row['page_no']}")
-    r = llm.describe_picture(base, level)
-    if not r.get("ok"):
-        return {"cached": False, "ok": False, "reason": r.get("reason", "error")}
-    with db.tx() as c:
-        c.execute("INSERT INTO english_phrase_cache(page_id, level, text_en, text_ko, created_at) "
-                  "VALUES (?,?,?,?,?) ON CONFLICT(page_id, level) DO UPDATE SET text_en=excluded.text_en, "
-                  "text_ko=excluded.text_ko",
-                  (page_id, level, r["text_en"], r["text_ko"], utils.now_iso()))
-        c.execute("UPDATE english_pages SET text_en=?, text_ko=? WHERE id=?", (r["text_en"], r["text_ko"], page_id))
-    return {"cached": False, "ok": True, "level": level, "text_en": r["text_en"], "text_ko": r["text_ko"]}
+    res = _gen_level(page_id, level) or {}
+    if not res.get("text_en"):
+        return {"cached": False, "ok": False, "reason": res.get("reason", "error")}
+    return {"cached": res.get("cached", False), "ok": True, "level": level,
+            "text_en": res["text_en"], "text_ko": res["text_ko"], "audio": res.get("audio", False)}
+
+
+@router.get("/pages/{pid}/audio-level/{level}")
+def get_level_audio(pid: int, level: int):
+    """그림 단계별 TTS mp3 서빙."""
+    row = db.query_one("SELECT audio_path FROM english_phrase_cache WHERE page_id=? AND level=?", (pid, level))
+    if not row or not row["audio_path"]:
+        raise HTTPException(404, "audio not found")
+    try:
+        return utils.file_response(row["audio_path"], "audio/mpeg")
+    except FileNotFoundError:
+        raise HTTPException(404, "file missing")
 
 
 @router.get("/pages/{pid}/audio")
