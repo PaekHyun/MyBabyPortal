@@ -35,8 +35,10 @@ for _n in ("paddlex", "paddleocr", "ppocr"):
 # 프로세스당 1회 생성한 PaddleOCR 엔진 캐시((lang,device) 별). 동시 요청 시 중복 로딩 방지 락.
 _ENGINES: dict = {}
 _LOCK = threading.Lock()
-# OCR 실행 장치: ''(미지정=Paddle 기본) / 'cpu' / 'gpu'. env PORTAL_OCR_DEVICE 로 강제 가능.
-_DEVICE: str = os.environ.get("PORTAL_OCR_DEVICE", "")
+# OCR 실행 장치: 기본 'cpu'(GPU 휠이 최신 GPU와 아키텍처가 안 맞는 경우가 많아 안정적).
+# GPU를 쓰려면 env PORTAL_OCR_DEVICE=gpu 로 지정(그래도 실패하면 자동 CPU 폴백).
+#   ''/미설정 → cpu, 'gpu' → GPU 시도, 'cpu' → CPU 고정
+_DEVICE: str = os.environ.get("PORTAL_OCR_DEVICE", "cpu").strip()
 _GPU_OK = None   # None=미확인, False=GPU 실패(CPU 사용)
 
 # 동봉 모델(프로젝트 models/)이 있으면 그걸 쓰고, ~/.paddlex 캐시로 동기화한다(오프라인 대비).
@@ -115,22 +117,23 @@ def _get_engine(lang: str = "en", device: str | None = None):
         if key in _ENGINES:
             return _ENGINES[key]
         from paddleocr import PaddleOCR
-        kw = dict(use_textline_orientation=True, lang=lang, use_doc_unwarping=False, enable_mkldnn=False)
-        # 동봉 모델이 있으면 명시 지정(자동 다운로드 방지). 없으면 기본(캐시→다운로드).
+        # 동봉 모델이 있으면 명시 지정(자동 다운로드 방지).
         if os.path.isdir(MODEL_DIRS["det"]) and os.path.isdir(MODEL_DIRS["rec"]):
-            kw.update(
-                text_detection_model_name="PP-OCRv6_medium_det",
-                text_detection_model_dir=MODEL_DIRS["det"],
-                text_recognition_model_name="PP-OCRv6_medium_rec",
-                text_recognition_model_dir=MODEL_DIRS["rec"],
-                use_doc_orientation_classify=False,
-                use_doc_unwarping=False,
-                use_textline_orientation=False,
-            )
+            # 모델명 지정 시 lang 은 무시되므로 넘기지 않는다(경고 방지).
+            kw = dict(enable_mkldnn=False,
+                      text_detection_model_name="PP-OCRv6_medium_det",
+                      text_detection_model_dir=MODEL_DIRS["det"],
+                      text_recognition_model_name="PP-OCRv6_medium_rec",
+                      text_recognition_model_dir=MODEL_DIRS["rec"],
+                      use_doc_orientation_classify=False,
+                      use_doc_unwarping=False,
+                      use_textline_orientation=False)
             if os.path.isdir(MODEL_DIRS["textline"]):
                 kw["textline_orientation_model_dir"] = MODEL_DIRS["textline"]
             if os.path.isdir(MODEL_DIRS["doc"]):
                 kw["doc_orientation_classify_model_dir"] = MODEL_DIRS["doc"]
+        else:
+            kw = dict(use_textline_orientation=True, lang=lang, use_doc_unwarping=False, enable_mkldnn=False)
         if device:
             kw["device"] = device
         eng = PaddleOCR(**kw)
