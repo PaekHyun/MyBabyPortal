@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 
@@ -122,13 +123,31 @@ def _extract_json(text: str) -> dict:
     return json.loads(t)
 
 
-def _call_engine(c: dict, system: str, user: str) -> str:
-    """단일 단계(설정 c)로 LLM 호출. 실패 시 예외."""
+def _data_uri(image_path: str) -> str | None:
+    """로컬 이미지 파일 → data URI(base64). 없으면 None."""
+    try:
+        import os
+        p = str(image_path)
+        if not p or not os.path.isfile(p):
+            return None
+        ext = os.path.splitext(p)[1].lower().lstrip(".") or "jpeg"
+        mime = "jpeg" if ext in ("jpg", "jpeg") else ("png" if ext == "png" else "webp" if ext == "webp" else "jpeg")
+        b64 = base64.b64encode(open(p, "rb").read()).decode("ascii")
+        return f"data:image/{mime};base64,{b64}"
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _call_engine(c: dict, system: str, user: str, image_path: str | None = None) -> str:
+    """단일 단계(설정 c)로 LLM 호출. image_path 가 있으면 비전(이미지 입력)으로 전송.
+
+    비전 미지원 엔진/모델이면 이미지 없이 텍스트만 전송(호환).
+    """
     eng = c["engine"]
     model = c["model"]
-    with httpx.Client(timeout=25) as cli:
+    uri = _data_uri(image_path) if image_path else None
+    with httpx.Client(timeout=60 if uri else 25) as cli:
         if eng == "groq":
-            # Groq 은 항상 공식 엔드포인트 — 잘못된 base_url(예: 로컬 서버)이 남아 있어도 무시.
             base = "https://api.groq.com/openai/v1"
             model = model or "llama-3.3-70b-versatile"
         elif eng == "openai":
@@ -138,36 +157,48 @@ def _call_engine(c: dict, system: str, user: str) -> str:
             headers = {"Content-Type": "application/json"}
             if c["api_key"]:
                 headers["Authorization"] = f"Bearer {c['api_key']}"
+            if uri:
+                content = [{"type": "text", "text": system + "\n\n" + user},
+                           {"type": "image_url", "image_url": {"url": uri}}]
+            else:
+                content = system + "\n\n" + user
             r = cli.post(f"{base.rstrip('/')}/chat/completions",
                          headers=headers,
                          json={"model": model, "temperature": 0.2,
-                               "messages": [{"role": "system", "content": system},
-                                            {"role": "user", "content": user}]})
+                               "messages": ([{"role": "system", "content": system}] if uri else []) +
+                                           [{"role": "user", "content": content}]})
             r.raise_for_status()
             return r.json()["choices"][0]["message"]["content"]
         if eng == "gemini":
             model = model or "gemini-1.5-flash"
+            parts = [{"text": system + "\n\n" + user}]
+            if uri:
+                mime = uri.split(";")[0].split(":")[1]
+                parts.append({"inline_data": {"mime_type": mime, "data": uri.split(",")[1]}})
             r = cli.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                          params={"key": c["api_key"]},
-                         json={"contents": [{"parts": [{"text": system + "\n\n" + user}]}]})
+                         json={"contents": [{"parts": parts}]})
             r.raise_for_status()
             return r.json()["candidates"][0]["content"]["parts"][0]["text"]
         if eng == "ollama":
             base = c["base_url"] or "http://localhost:11434"
             model = model or "qwen2.5:7b"
+            msg = {"role": "user", "content": user}
+            if uri:
+                msg = {"role": "user", "content": user, "images": [uri.split(",")[1]]}
             r = cli.post(f"{base}/api/chat",
                          json={"model": model, "stream": False,
-                               "messages": [{"role": "system", "content": system},
-                                            {"role": "user", "content": user}]})
+                               "messages": [{"role": "system", "content": system}, msg]})
             r.raise_for_status()
             return r.json()["message"]["content"]
     raise RuntimeError("지원하지 않는 LLM 엔진")
 
 
-def _call(system: str, user: str, scope: str = "common") -> str:
+def _call(system: str, user: str, scope: str = "common", image_path: str | None = None) -> str:
     """사용 가능한 단계를 1→2→3 순서로 시도. 모두 실패하면 마지막 예외를 올린다.
 
     scope='read'(따라읽기·번역) / 'picture'(그림 설명) — 용도별 설정, 없으면 공통 폴백.
+    image_path 가 있으면 비전 모델에 이미지를 함께 전송(비전 미지원이면 무시).
     """
     stages = llm_stages(scope)
     if not stages:
@@ -177,7 +208,7 @@ def _call(system: str, user: str, scope: str = "common") -> str:
     last = None
     for i, c in enumerate(stages, 1):
         try:
-            out = _call_engine(c, system, user)
+            out = _call_engine(c, system, user, image_path=image_path)
             if i > 1:
                 print(f"[llm] {i}단계({c['engine']}) 로 폴백 성공")
             return out
@@ -203,13 +234,15 @@ def lookup(term: str) -> dict:
         return {"ok": False, "reason": "error", "detail": str(ex)[:200]}
 
 
-def describe_picture(base: str, level: int) -> dict:
-    """그림(또는 짧은 텍스트)에 대한 단계별 영어 설명 + 한국어 번역.
+def describe_picture(base: str, level: int, image_path: str | None = None) -> dict:
+    """그림에 대한 단계별 영어 설명 + 한국어 번역.
 
-    level 1=아주 간단(한 단어/짧은 구) ~ 5=아주 자세한 설명. {ok,text_en,text_ko}.
+    image_path 가 있으면 **비전 모델에 그림을 보내** 설명 생성(진짜 그림 인식).
+    비전 미지원이면 텍스트(base=OCR)로 폴백. level 1=아주 간단 ~ 5=아주 자세.
     """
     base = (base or "").strip()
-    if not base:
+    has_img = bool(image_path)
+    if not base and not has_img:
         return {"ok": False, "reason": "empty"}
     if not is_available("picture"):
         c0 = llm_config()
@@ -218,14 +251,31 @@ def describe_picture(base: str, level: int) -> dict:
     pretty = {1: "one very short phrase (2-4 words)", 2: "one short sentence",
               3: "one clear sentence", 4: "two sentences with detail",
               5: "three or four detailed sentences"}
-    sys = ("You describe a picture for an English learner (child). "
-           "Return ONLY compact JSON: {\"text_en\":\"...\",\"text_ko\":\"...\"}. "
-           f"Target level {level}: {pretty.get(level, pretty[3])}.")
+    if has_img:
+        sys = ("You are an English teacher for a young child. Look at the PICTURE and describe it in English "
+               "at the requested level. Return ONLY compact JSON: {\"text_en\":\"...\",\"text_ko\":\"...\"} "
+               f"(text_ko = natural Korean translation). Target level {level}: {pretty.get(level, pretty[3])}.")
+        user = "Describe this picture."
+    else:
+        sys = ("You describe a picture for an English learner (child). "
+               "Return ONLY compact JSON: {\"text_en\":\"...\",\"text_ko\":\"...\"}. "
+               f"Target level {level}: {pretty.get(level, pretty[3])}.")
+        user = f"picture: {base[:400]}"
     try:
-        data = _extract_json(_call(sys, f"picture: {base[:400]}", "picture"))
-        print(f"[describe] level={level} OK")
+        data = _extract_json(_call(sys, user, "picture", image_path=image_path))
+        print(f"[describe] level={level} OK{' (vision)' if has_img else ' (text)'}")
         return {"ok": True, "text_en": data.get("text_en", ""), "text_ko": data.get("text_ko", "")}
     except Exception as ex:  # noqa: BLE001
+        if has_img:  # 비전 실패 → 텍스트로 재시도
+            print(f"[describe] 비전 실패({type(ex).__name__}) → 텍스트 폴백")
+            try:
+                sys2 = ("You describe a picture for an English learner (child). "
+                        "Return ONLY compact JSON: {\"text_en\":\"...\",\"text_ko\":\"...\"}. "
+                        f"Target level {level}: {pretty.get(level, pretty[3])}.")
+                data = _extract_json(_call(sys2, f"picture: {base[:400]}", "picture"))
+                return {"ok": True, "text_en": data.get("text_en", ""), "text_ko": data.get("text_ko", "")}
+            except Exception as ex2:  # noqa: BLE001
+                return {"ok": False, "reason": "error", "detail": str(ex2)[:200]}
         return {"ok": False, "reason": "error", "detail": str(ex)[:200]}
 
 
