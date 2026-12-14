@@ -35,18 +35,27 @@ def create_series(payload: dict):
 
 
 def _delete_book(book_id: int) -> None:
-    """책과 그 페이지(이미지 파일·캐시) 삭제."""
-    for pg in db.query("SELECT id, image_path FROM english_pages WHERE book_id=?", (book_id,)):
-        if pg["image_path"]:
-            try:
-                utils.delete_file(pg["image_path"])
-            except Exception:  # noqa: BLE001
-                pass
+    """책과 그 페이지(이미지·TTS·캐시) + 책 폴더까지 삭제."""
+    b = db.query_one("SELECT series_id, kind FROM english_books WHERE id=?", (book_id,))
+    for pg in db.query("SELECT id, image_path, audio_path FROM english_pages WHERE book_id=?", (book_id,)):
+        for rel in (pg["image_path"], pg["audio_path"]):
+            if rel:
+                try:
+                    utils.delete_file(rel)
+                except Exception:  # noqa: BLE001
+                    pass
         with db.tx() as c:
             c.execute("DELETE FROM english_phrase_cache WHERE page_id=?", (pg["id"],))
     with db.tx() as c:
         c.execute("DELETE FROM english_pages WHERE book_id=?", (book_id,))
         c.execute("DELETE FROM english_books WHERE id=?", (book_id,))
+    # 책 폴더 통째 삭제(data/files/english/{따라읽기|그림보고말하기}/{시리즈ID}/{책ID})
+    if b:
+        label = "그림보고말하기" if (b["kind"] == "picture") else "따라읽기"
+        try:
+            utils.delete_dir(utils.rel_dir("english", label, str(b["series_id"] or 0), str(book_id)))
+        except Exception:  # noqa: BLE001
+            pass
 
 
 @router.delete("/books/{book_id}")
@@ -339,15 +348,16 @@ def get_page(pid: int):
 
 @router.delete("/pages/{pid}")
 def delete_page(pid: int):
-    """페이지(그림) 삭제 — 이미지 파일 + DB 행."""
-    row = db.query_one("SELECT image_path FROM english_pages WHERE id=?", (pid,))
+    """페이지(그림) 삭제 — 이미지·TTS 파일 + DB 행."""
+    row = db.query_one("SELECT image_path, audio_path FROM english_pages WHERE id=?", (pid,))
     if not row:
         raise HTTPException(404, "page not found")
-    if row["image_path"]:
-        try:
-            utils.delete_file(row["image_path"])
-        except Exception:  # noqa: BLE001
-            pass
+    for rel in (row["image_path"], row["audio_path"]):
+        if rel:
+            try:
+                utils.delete_file(rel)
+            except Exception:  # noqa: BLE001
+                pass
     with db.tx() as c:
         c.execute("DELETE FROM english_phrase_cache WHERE page_id=?", (pid,))
         c.execute("DELETE FROM english_pages WHERE id=?", (pid,))

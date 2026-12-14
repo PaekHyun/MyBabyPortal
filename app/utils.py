@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import shutil
 import unicodedata
 import uuid
 from datetime import datetime
@@ -136,6 +137,20 @@ def delete_file(rel: str) -> bool:
     try:
         if fp.exists():
             fp.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def delete_dir(rel: str) -> bool:
+    """상대경로 **폴더**를 재귀 삭제(data/files 밖이면 예외). 성공 여부 반환."""
+    try:
+        fp = abs_path(rel)
+    except ValueError:
+        return False
+    try:
+        if fp.is_dir():
+            shutil.rmtree(fp)
         return True
     except OSError:
         return False
