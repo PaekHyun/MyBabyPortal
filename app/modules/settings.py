@@ -33,9 +33,9 @@ def en_tts_voice() -> str:
 
 def en_tts_rate() -> float:
     try:
-        return float(_get("en_tts_rate", "1.25"))
+        return float(_get("en_tts_rate", "1.0"))
     except Exception:  # noqa: BLE001
-        return 1.25
+        return 1.0
 
 
 def _has(mod: str) -> bool:

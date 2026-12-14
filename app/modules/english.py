@@ -301,6 +301,14 @@ def process_page(pid: int, force: bool = False):
     return {"ok": True, "result": _process_page(pid, kind=row["kind"] or "read", describe=(row["kind"] == "picture"), force=force)}
 
 
+@router.get("/pages/{pid}")
+def get_page(pid: int):
+    row = db.query_one("SELECT * FROM english_pages WHERE id=?", (pid,))
+    if not row:
+        raise HTTPException(404, "page not found")
+    return {"page": dict(row)}
+
+
 @router.delete("/pages/{pid}")
 def delete_page(pid: int):
     """페이지(그림) 삭제 — 이미지 파일 + DB 행."""

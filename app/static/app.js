@@ -912,7 +912,11 @@ async function enManage() {
     box.innerHTML = `<h3>🗂 시리즈 / 책 / 페이지</h3>${rows.join("") || "<div class='muted'>자료가 없습니다.</div>"}
       <div class="row" style="margin-top:8px">
         <button class="primary" id="enTreeAI" ${selPage ? "" : "disabled"}>${isPic ? "🔊 AI로 읽어주기 (1~5단계)" : "⚙ 선택 페이지 재처리 (OCR·번역·TTS)"}</button>
-        <span class="muted" id="enTreeMsg">${selPage ? (isPic ? "선택한 페이지의 1~5단계를 만들어 저장합니다." : "선택한 페이지를 OCR → 번역 → TTS 로 처리합니다.") : "아래에서 페이지를 먼저 선택하세요."}</span></div>`;
+        <span class="muted" id="enTreeMsg">${selPage ? (isPic ? "선택한 페이지의 1~5단계를 만들어 저장합니다." : "선택한 페이지를 OCR → 번역 → TTS 로 처리합니다.") : "아래에서 페이지를 먼저 선택하세요."}</span></div>
+      ${(!isPic && selPage) ? `<div class="row" style="margin-top:8px"><button class="ghost" id="enEditTxt">✏ 텍스트 수정</button><button class="ghost" id="enRedo">🔁 다시 번역·읽기</button></div>
+      <div id="enEdit" style="display:none;margin-top:8px"><textarea id="enEditArea" style="width:100%;min-height:110px;font-family:inherit"></textarea>
+      <div class="row" style="margin-top:6px"><button class="primary" id="enEditSave">저장</button><button class="primary" id="enEditSave2">저장 + 다시 번역·읽기</button><button class="ghost" id="enEditCancel">취소</button></div><div class="muted" id="enEditMsg"></div></div>` : ""}`;
+    if (!isPic && selPage) { const _pg = (await api(`/english/pages/${selPage}`)).page; if (_pg && $("#enEditArea")) $("#enEditArea").value = _pg.ocr_text || ""; }
     box.querySelectorAll(".thumb").forEach((im) => im.onclick = () => lightbox(im.dataset.src));
     box.querySelectorAll("[data-mts]").forEach((x) => x.onclick = () => { const k = "s" + x.dataset.mts; ENMTREE[k] = ENMTREE[k] !== true; renderTree(); });
     box.querySelectorAll("[data-mtb]").forEach((x) => x.onclick = () => { const k = "b" + x.dataset.mtb; ENMTREE[k] = ENMTREE[k] !== true; renderTree(); });
@@ -940,12 +944,33 @@ async function enManage() {
       aiBtn.disabled = true;
       msg.textContent = isPic ? "AI가 1~5단계를 만드는 중… (순차 처리)" : "OCR · 번역 · TTS 처리 중…";
       try {
-        const url = isPic ? `/english/pages/${selPage}/describe-all` : `/english/pages/${selPage}/process`;
+        const url = isPic ? `/english/pages/${selPage}/describe-all` : `/english/pages/${selPage}/process?force=true`;
         const r = await api(url, { method: "POST" });
         msg.textContent = isPic ? `완료: ${r.done}/5단계 저장됨` : "완료: OCR·번역·TTS 처리됨";
       } catch (e) { msg.textContent = "실패: " + (e.message || ""); }
       aiBtn.disabled = false;
+      renderBookPages(); renderTree();
     };
+    if ($("#enEditTxt")) {
+      const msg = () => box.querySelector("#enEditMsg");
+      $("#enEditTxt").onclick = () => { const b = $("#enEdit"); b.style.display = b.style.display === "none" ? "block" : "none"; };
+      $("#enEditCancel").onclick = () => { $("#enEdit").style.display = "none"; };
+      $("#enEditSave").onclick = async () => {
+        await api(`/english/pages/${selPage}`, { method: "PATCH", body: JSON.stringify({ ocr_text: $("#enEditArea").value }) });
+        msg().textContent = "저장했습니다."; renderTree();
+      };
+      $("#enEditSave2").onclick = async () => {
+        msg().textContent = "저장 후 번역·읽기 생성 중…";
+        await api(`/english/pages/${selPage}`, { method: "PATCH", body: JSON.stringify({ ocr_text: $("#enEditArea").value }) });
+        await api(`/english/pages/${selPage}/process?force=true`, { method: "POST" }).catch(() => {});
+        renderTree();
+      };
+      $("#enRedo").onclick = async () => {
+        msg().textContent = "번역·읽기 다시 생성 중…";
+        await api(`/english/pages/${selPage}/process?force=true`, { method: "POST" }).catch(() => {});
+        renderTree();
+      };
+    }
   }
 }
 
@@ -986,49 +1011,47 @@ async function enPages(st) {
   const bookName = (books.books.find((b) => b.id === p.book_id) || {}).name || "(책)";
   // 오른쪽 트리: 시리즈 > 책 > (펼치면 페이지 작은 썸네일)
   const tree = series.series.map((s) => {
-    const bs = books.books.filter((b) => b.series_id === s.id);
+    const bs = books.books.filter((b) => b.series_id === s.id).sort((x, y) => (x.name || "").localeCompare(y.name || ""));
     if (!bs.length) return "";
     const open = ENPLAYERS[s.id] !== false;
-    return `<div style="margin-top:4px"><button class="ghost" data-src="${s.id}" style="padding:2px 4px">${open ? "▾" : "▸"} ${esc(s.name)}</button>` +
+    return `<div style="margin-top:4px"><button class="ghost" data-src="${s.id}" style="padding:2px 4px">${open ? "▾" : "▸"} 📚 ${esc(s.name)}</button><button class="ghost" data-del-s="${s.id}" style="padding:1px 4px;color:var(--warn)">✕</button>` +
       (open ? bs.map((b) => {
         const bo = ENBOOKOPEN[b.id] === true;
         const bpages = list.filter((x) => x.book_id === b.id).sort((a, z) => (a.page_no || 0) - (z.page_no || 0));
-        return `<div style="margin-left:10px"><button class="ghost" data-book="${b.id}" style="padding:1px 4px">${bo ? "▾" : "▸"} 📕 ${esc(b.name)}</button>` +
-          (bo ? bpages.map((pg) => `<div style="margin-left:12px;display:flex;align-items:center;gap:6px;padding:1px 0">
-            <img class="thumb" data-go="${pg.id}" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:34px;height:26px;object-fit:cover;border-radius:4px" onerror="this.style.visibility='hidden'">
-            <button class="ghost" data-go="${pg.id}" style="padding:1px 4px;text-align:left">${esc(pg.orig_name || ("p" + (pg.page_no || "")))}</button></div>`).join("") : "") + `</div>`;
+        return `<div style="margin-left:14px"><button class="ghost" data-book="${b.id}" style="padding:1px 4px">${bo ? "▾" : "▸"} 📕 ${esc(b.name)}</button><button class="ghost" data-del-b="${b.id}" style="padding:1px 4px;color:var(--warn)">✕</button>` +
+          (bo ? bpages.map((pg) => `<div style="margin-left:26px;display:flex;align-items:center;gap:6px;padding:1px 0">
+            <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:34px;height:26px;object-fit:cover;border-radius:4px" onerror="this.style.visibility='hidden'">
+            <button class="ghost" data-go="${pg.id}" style="padding:1px 4px;text-align:left">${esc(pg.orig_name || ("p" + (pg.page_no || "")))}</button>
+            <button class="ghost" data-del-p="${pg.id}" style="padding:1px 4px;color:var(--warn)">✕</button></div>`).join("") : "") + `</div>`;
       }).join("") : "") + `</div>`;
   }).join("");
   body.innerHTML = `
-    <div class="grid" style="grid-template-columns:1fr 240px;gap:12px">
-      <div>
-        <div class="card" style="margin-bottom:12px">
-          <div class="row" style="justify-content:space-between">
-            <button class="ghost" id="enPrev" ${ENPAGE === 0 ? "disabled" : ""}>◀</button>
-            <b>${esc(bookName)} · ${ENPAGE + 1}/${list.length}</b>
-            <button class="ghost" id="enNext" ${ENPAGE === list.length - 1 ? "disabled" : ""}>▶</button>
-          </div>
-          <div id="enStage" style="margin-top:10px"></div>
-          <div class="row" style="margin-top:10px">
-            <button class="ghost" id="enPlayBtn">🔊 AI가 읽어주기</button>
-            <span class="muted">속도</span>
-            <select id="enRate">
-              <option value="0.8">0.8×</option><option value="1" ${Number(_cfg.en_tts_rate || 1.25) === 1 ? "selected" : ""}>1.0×</option><option value="1.25" ${Number(_cfg.en_tts_rate || 1.25) === 1.25 ? "selected" : ""}>1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option></select>
-            ${ENMODE === "picture" ? `<span class="muted">단계</span>
-              <select id="enLevel" style="width:96px">${[1, 2, 3, 4, 5].map((l) => `<option value="${l}" ${ENLEVEL === l ? "selected" : ""}>${l}단계</option>`).join("")}</select>
-              <span class="muted">${LEVEL_HINT[ENLEVEL]}</span>` : ""}
-          </div>
-          <div class="row" style="margin-top:8px">
-            <button class="primary" id="enRecBtn" ${speakingOn ? "" : "disabled"}>🎙 녹음 시작</button>
-          </div>
-          <div class="muted" style="margin-top:4px">${speakingOn ? "녹음 후 문법·발음 결과가 표시됩니다." : "설정→영어에서 Azure 발음 API 키를 넣으면 녹음 활성화."}</div>
-          <div id="enResult" style="margin-top:8px"></div>
-        </div>
-        <div class="card"><h3>게이미피케이션</h3>
-          <div>${gam.all.map((g) => `<span class="tag">프로필 ${g.profile_id} · Lv.${g.level} · ${g.points}pt</span>`).join(" ") || "<span class='muted'>기록 없음</span>"}</div></div>
+    <div class="card" style="margin-bottom:12px">
+      <div class="row" style="justify-content:space-between">
+        <button class="ghost" id="enPrev" ${ENPAGE === 0 ? "disabled" : ""}>◀</button>
+        <b>${esc(bookName)} · ${ENPAGE + 1}/${list.length}</b>
+        <button class="ghost" id="enNext" ${ENPAGE === list.length - 1 ? "disabled" : ""}>▶</button>
       </div>
-      <div class="card"><h3>📚 시리즈 / 책</h3>${tree}</div>
-    </div>`;
+      <div id="enStage" style="margin-top:10px"></div>
+      <div class="row" style="margin-top:10px">
+        <button class="ghost" id="enPlayBtn">🔊 AI가 읽어주기</button>
+        <span class="muted">속도</span>
+        <select id="enRate">
+          <option value="0.8">0.8×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option></select>
+        ${ENMODE === "picture" ? `<span class="muted">단계</span>
+          <select id="enLevel" style="width:96px">${[1, 2, 3, 4, 5].map((l) => `<option value="${l}" ${ENLEVEL === l ? "selected" : ""}>${l}단계</option>`).join("")}</select>
+          <span class="muted">${LEVEL_HINT[ENLEVEL]}</span>` : ""}
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="primary" id="enRecBtn" ${speakingOn ? "" : "disabled"}>🎙 녹음 시작</button>
+      </div>
+      <div class="muted" style="margin-top:4px">${speakingOn ? "녹음 후 문법·발음 결과가 표시됩니다." : "설정→영어에서 Azure 발음 API 키를 넣으면 녹음 활성화."}</div>
+      <div id="enResult" style="margin-top:8px"></div>
+    </div>
+    <div class="card"><h3>게이미피케이션</h3>
+      <div>${gam.all.map((g) => `<span class="tag">프로필 ${g.profile_id} · Lv.${g.level} · ${g.points}pt</span>`).join(" ") || "<span class='muted'>기록 없음</span>"}</div></div>
+    <div class="card" style="margin-top:12px"><h3>📚 시리즈 / 책 / 페이지</h3>${tree || "<div class='muted'>자료가 없습니다.</div>"}
+      <div class="muted" style="margin-top:4px">각 항목의 ✕ 로 시리즈·책·페이지를 삭제할 수 있습니다.</div></div>`;
   const stage = $("#enStage");
   const img = p.image_path ? `<img class="thumb" style="width:auto;max-width:100%;max-height:420px;height:auto;object-fit:contain" src="${API}/english/pages/${p.id}/image">` : "";
   if (ENMODE === "picture") {
@@ -1036,25 +1059,31 @@ async function enPages(st) {
     loadPictureDesc(p, stage);
   } else {
     stage.innerHTML = img + `<div class="kid-cover" style="font-size:20px;line-height:${lhOf(_cfg.en_line_height)}">${nl2br(p.ocr_text || "(빈 페이지)")}</div>` +
-      `<div class="muted" style="margin-top:4px">${nl2br(p.translation || "")}</div>` +
-      `<div class="row" style="margin-top:8px"><button class="ghost" id="enEditTxt">✏ 텍스트 수정</button>` +
-      `<button class="ghost" id="enRedo">🔁 다시 번역·읽기</button></div>` +
-      `<div id="enEdit" style="display:none;margin-top:8px"><textarea id="enEditArea" style="width:100%;min-height:110px;font-family:inherit">${esc(p.ocr_text || "")}</textarea>` +
-      `<div class="row" style="margin-top:6px"><button class="primary" id="enEditSave">저장</button>` +
-      `<button class="primary" id="enEditSave2">저장 + 다시 번역·읽기</button>` +
-      `<button class="ghost" id="enEditCancel">취소</button></div><div class="muted" id="enEditMsg"></div></div>`;
+      `<div class="muted" style="margin-top:4px">${nl2br(p.translation || "")}</div>`;
   }
-  body.querySelectorAll("[data-src]").forEach((b) => b.onclick = () => { const id = b.dataset.src; ENPLAYERS[id] = ENPLAYERS[id] === false ? true : false; enLearn(); });
+  body.querySelectorAll("button[data-src]").forEach((b) => b.onclick = () => { const id = b.dataset.src; ENPLAYERS[id] = ENPLAYERS[id] === false ? true : false; enLearn(); });
   body.querySelectorAll("[data-book]").forEach((b) => b.onclick = () => {
     const bid = b.dataset.book;
     const idx = list.findIndex((x) => String(x.book_id) === String(bid));
     if (idx >= 0) { ENPAGE = idx; enLearn(); }
   });
+  body.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => { const i2 = list.findIndex((x) => String(x.id) === String(b.dataset.go)); if (i2 >= 0) { ENPAGE = i2; enLearn(); } });
+  body.querySelectorAll("[data-del-p]").forEach((b) => b.onclick = async () => {
+    if (!confirm("이 페이지를 삭제할까요?")) return;
+    await api(`/english/pages/${b.dataset.delP}`, { method: "DELETE" }).catch(() => {}); enLearn();
+  });
+  body.querySelectorAll("[data-del-b]").forEach((b) => b.onclick = async () => {
+    if (!confirm("이 책과 페이지를 삭제할까요?")) return;
+    await api(`/english/books/${b.dataset.delB}`, { method: "DELETE" }).catch(() => {}); enLearn();
+  });
+  body.querySelectorAll("[data-del-s]").forEach((b) => b.onclick = async () => {
+    if (!confirm("이 시리즈와 하위 책·페이지를 삭제할까요?")) return;
+    await api(`/english/series/${b.dataset.delS}`, { method: "DELETE" }).catch(() => {}); enLearn();
+  });
   $("#enPrev").onclick = () => { ENPAGE--; enLearn(); };
   $("#enNext").onclick = () => { ENPAGE++; enLearn(); };
   $("#enPlayBtn").onclick = async () => {
-    const base = Number(_cfg.en_tts_rate || 1.25);          // 기본 속도
-    const rate = (parseFloat($("#enRate").value) || base) / base;   // 1.0× → 기본의 1/1.25
+    const rate = parseFloat($("#enRate").value) || 1;   // 기본 1.0×
     const voice = _cfg.en_tts_voice === "male" ? "male" : "female";
     if (ENMODE === "picture") {
       const d = await getPictureDesc(p.id, ENLEVEL);   // 캐시/생성
@@ -1066,26 +1095,6 @@ async function enPages(st) {
     a.playbackRate = rate;
     a.play().catch(() => speakText(p.ocr_text || "", rate, voice));
   };
-  if ($("#enEditTxt")) {
-    const msg = () => stage.querySelector("#enEditMsg");
-    $("#enEditTxt").onclick = () => { const box = $("#enEdit"); box.style.display = box.style.display === "none" ? "block" : "none"; };
-    $("#enEditCancel").onclick = () => { $("#enEdit").style.display = "none"; };
-    $("#enEditSave").onclick = async () => {
-      await api(`/english/pages/${p.id}`, { method: "PATCH", body: JSON.stringify({ ocr_text: $("#enEditArea").value }) });
-      msg().textContent = "저장했습니다."; enLearn();
-    };
-    $("#enEditSave2").onclick = async () => {
-      msg().textContent = "저장 후 번역·읽기 생성 중…";
-      await api(`/english/pages/${p.id}`, { method: "PATCH", body: JSON.stringify({ ocr_text: $("#enEditArea").value }) });
-      await api(`/english/pages/${p.id}/process?force=true`, { method: "POST" }).catch(() => {});
-      enLearn();
-    };
-    $("#enRedo").onclick = async () => {
-      msg().textContent = "번역·읽기 다시 생성 중…";
-      await api(`/english/pages/${p.id}/process?force=true`, { method: "POST" }).catch(() => {});
-      enLearn();
-    };
-  }
   if ($("#enLevel")) $("#enLevel").onchange = (ev) => { ENLEVEL = parseInt(ev.target.value, 10); enLearn(); };
   $("#enRecBtn").onclick = () => {
     $("#enResult").innerHTML = ENMODE === "picture"
