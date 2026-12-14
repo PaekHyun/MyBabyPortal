@@ -22,19 +22,27 @@ def _get(key: str, default: str | None = None) -> str | None:
 
 
 def llm_config() -> dict:
+    """1단계 설정(하위호환). 여러 단계는 llm_stages() 사용."""
+    return _stage_cfg(1)
+
+
+def _stage_cfg(n: int) -> dict:
+    """n단계(1~3) LLM 설정. 1단계는 기존 키 그대로, 2/3단계는 접미사 키."""
     from . import config
     f = config.load_keys().get("llm") or {}
-    base = _get("llm_base_url") or f.get("base_url") or f.get("_ollama_base_url") or f.get("_base_url") or ""
-    return {
-        "engine": (_get("english_llm_engine") or f.get("engine") or "none").lower(),
-        "api_key": _get("llm_api_key") or f.get("api_key") or "",
-        "base_url": base,
-        "model": _get("llm_model") or f.get("model") or "",
-    }
+    if n == 1:
+        base = _get("llm_base_url") or f.get("base_url") or f.get("_ollama_base_url") or f.get("_base_url") or ""
+        return {"engine": (_get("english_llm_engine") or f.get("engine") or "none").lower(),
+                "api_key": _get("llm_api_key") or f.get("api_key") or "",
+                "base_url": base, "model": _get("llm_model") or f.get("model") or ""}
+    s = str(n)
+    return {"engine": (_get("english_llm_engine" + s) or "none").lower(),
+            "api_key": _get("llm_api_key" + s) or "",
+            "base_url": _get("llm_base_url" + s) or "",
+            "model": _get("llm_model" + s) or ""}
 
 
-def is_available() -> bool:
-    c = llm_config()
+def _stage_usable(c: dict) -> bool:
     if c["engine"] in ("none", ""):
         return False
     if c["engine"] == "ollama":
@@ -42,6 +50,20 @@ def is_available() -> bool:
     if c["base_url"]:
         return True                     # 자체/원격 서버(OpenAI 호환) — 키 없어도 허용
     return bool(c["api_key"])
+
+
+def llm_stages() -> list[dict]:
+    """사용 가능한 단계를 1→2→3 순서로 반환(폴백 체인)."""
+    out = []
+    for n in (1, 2, 3):
+        c = _stage_cfg(n)
+        if _stage_usable(c):
+            out.append(c)
+    return out
+
+
+def is_available() -> bool:
+    return bool(llm_stages())
 
 
 def has_korean(text: str) -> bool:
@@ -75,8 +97,8 @@ def _extract_json(text: str) -> dict:
     return json.loads(t)
 
 
-def _call(system: str, user: str) -> str:
-    c = llm_config()
+def _call_engine(c: dict, system: str, user: str) -> str:
+    """단일 단계(설정 c)로 LLM 호출. 실패 시 예외."""
     eng = c["engine"]
     model = c["model"]
     with httpx.Client(timeout=25) as cli:
@@ -111,6 +133,24 @@ def _call(system: str, user: str) -> str:
             r.raise_for_status()
             return r.json()["message"]["content"]
     raise RuntimeError("지원하지 않는 LLM 엔진")
+
+
+def _call(system: str, user: str) -> str:
+    """사용 가능한 단계를 1→2→3 순서로 시도. 모두 실패하면 마지막 예외를 올린다."""
+    stages = llm_stages()
+    if not stages:
+        raise RuntimeError("LLM 미설정")
+    last = None
+    for i, c in enumerate(stages, 1):
+        try:
+            out = _call_engine(c, system, user)
+            if i > 1:
+                print(f"[llm] {i}단계({c['engine']}) 로 폴백 성공")
+            return out
+        except Exception as e:  # noqa: BLE001
+            last = e
+            print(f"[llm] {i}단계({c['engine']}) 실패: {type(e).__name__}: {str(e)[:120]}")
+    raise last if last else RuntimeError("LLM 호출 실패")
 
 
 def lookup(term: str) -> dict:

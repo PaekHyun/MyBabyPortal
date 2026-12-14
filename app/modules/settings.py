@@ -148,6 +148,10 @@ def get_settings():
             "llm_key_set": bool(llm.llm_config()["api_key"]),
             "llm_base_url": llm.llm_config()["base_url"],
             "llm_model": llm.llm_config()["model"],
+            "llm_engine2": llm._stage_cfg(2)["engine"], "llm_key_set2": bool(llm._stage_cfg(2)["api_key"]),
+            "llm_base_url2": llm._stage_cfg(2)["base_url"], "llm_model2": llm._stage_cfg(2)["model"],
+            "llm_engine3": llm._stage_cfg(3)["engine"], "llm_key_set3": bool(llm._stage_cfg(3)["api_key"]),
+            "llm_base_url3": llm._stage_cfg(3)["base_url"], "llm_model3": llm._stage_cfg(3)["model"],
             "llm_available": llm.is_available(),
             "ocr_paddle": _has("paddleocr")}
 
@@ -199,21 +203,27 @@ def update_settings(payload: dict):
             _set("en_tts_rate", str(r)); changed["en_tts_rate"] = r
         except Exception:  # noqa: BLE001
             raise HTTPException(400, "TTS 속도가 올바르지 않습니다")
-    if "english_llm_engine" in payload:
-        eng = str(payload["english_llm_engine"] or "none").lower()
-        if eng not in ("none", "groq", "openai", "gemini", "ollama"):
-            raise HTTPException(400, "지원하지 않는 LLM 엔진입니다")
-        _set("english_llm_engine", eng)
-        changed["english_llm_engine"] = eng
-    if str(payload.get("llm_api_key") or "").strip():
-        _set("llm_api_key", str(payload["llm_api_key"]).strip())
-        changed["llm_key_set"] = True
-    if "llm_model" in payload:
-        _set("llm_model", str(payload["llm_model"] or "").strip())
-        changed["llm_model"] = True
-    if "llm_base_url" in payload:
-        _set("llm_base_url", str(payload["llm_base_url"] or "").strip())
-        changed["llm_base_url"] = True
+    # 영어 — LLM(사전·번역) 엔진·키 (1단계=기존 키, 2·3단계=접미사 2/3)
+    for sfx in ("", "2", "3"):
+        ek = "english_llm_engine" + sfx
+        if ek in payload:
+            eng = str(payload[ek] or "none").lower()
+            if eng not in ("none", "groq", "openai", "gemini", "ollama"):
+                raise HTTPException(400, "지원하지 않는 LLM 엔진입니다")
+            _set(ek, eng)
+            changed[ek] = eng
+        kk = "llm_api_key" + sfx
+        if str(payload.get(kk) or "").strip():
+            _set(kk, str(payload[kk]).strip())
+            changed["llm_key_set" + sfx] = True
+        mk = "llm_model" + sfx
+        if mk in payload:
+            _set(mk, str(payload[mk] or "").strip())
+            changed[mk] = True
+        bk = "llm_base_url" + sfx
+        if bk in payload:
+            _set(bk, str(payload[bk] or "").strip())
+            changed[bk] = True
 
     # 영어 — 발음평가 엔진(Azure Speech Pronunciation)
     if "english_pron_engine" in payload:
