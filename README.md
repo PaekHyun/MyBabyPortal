@@ -9,7 +9,7 @@
 ## 1. 한눈에 보기
 - **프레임워크 최소화**: FastAPI + SQLite + 바닐라 JS SPA (프론트 빌드 단계 없음)
 - **데이터 위치**: 텍스트·메타 = `data/portal.db`(SQLite), 첨부 = `data/files/`, 재생성 산출물 = `data/exports/`
-- **비밀값**: `data/secrets/` (예: `google_calendar.json`, `google_token.json`, `_cred_api.txt`) — git 제외
+- **비밀값**: `data/secrets/` (예: `google_calendar.json`, `google_token.json`, `_cred_key.json`) — git 제외
 - **디자인**: Paperlogy 폰트 + 따뜻한 파스텔 테마
 
 ## 2. 모듈 구성

@@ -17,7 +17,7 @@
 | 게시판 | 글쓴이 이름 | 이름 목록(기본 [엄마, 아빠, 시연]) | 게시판 글쓰기 **드롭다운**에 사용 |
 | 게시판 | 본문 줄간격 | 1.0~3.0(기본 1.6) | 게시판 본문 표시 |
 | 부모 일기 | 본문 줄간격 | 1.0~3.0(기본 1.6) | 부모 일기 목록 본문 표시 |
-| **영어** | **LLM(번역·교정)** | 무료 API(Groq/Gemini)·유료 API·로컬(qwen3) + 폴백 순서 | 연결 테스트. 키는 `secrets/_cred_api.txt` |
+| **영어** | **LLM(번역·교정)** | 무료 API(Groq/Gemini)·유료 API·로컬(qwen3) + 폴백 순서 | 연결 테스트. 키는 `secrets/_cred_key.json` |
 | **영어** | **STT(음성→텍스트)** | Groq Whisper · 로컬 Whisper | — |
 | **영어** | **발음평가** | 없음(기본, STT 보조) · 발음평가 API(Azure Speech 등) | 정밀 모드 |
 | 아이 일기·진도·노트 | (준비 중) | — | 추후 수정 예정 |
@@ -40,7 +40,7 @@
 ## 5. 저장 위치
 - `sync_minutes` → `data/secrets/google_calendar.json`(기존 캘린더 설정과 공유)
 - 그 외(`board_authors`, `pa_line_height`, `bd_line_height`, **영어 LLM/STT/발음 엔진 선택**) → `settings` 테이블(key-value)
-- **API 키 자체**는 `data/secrets/_cred_api.txt`(git 제외)에만 저장. `settings`엔 **엔진·폴백 순서**만 기록.
+- **API 키 자체**는 `data/secrets/_cred_key.json`(git 제외)에만 저장. `settings`엔 **엔진·폴백 순서**만 기록.
 
 ## 6. 프론트
 - 파일: `app/static/app.js` — `viewSettings()`, `loadCfg()`, `lhOf()`

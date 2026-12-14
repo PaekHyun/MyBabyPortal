@@ -30,8 +30,6 @@ SSL_ENABLED = os.environ.get("PORTAL_SSL", "0") == "1"
 _SCHEME = "https" if SSL_ENABLED else "http"
 BASE_URL = os.environ.get("PORTAL_BASE_URL", f"{_SCHEME}://{HOST}:{PORT}")
 
-# LLM/STT 자격증명 파일 (data/secrets, git 제외)
-CRED_FILE = SECRETS_DIR / "_cred_api.txt"
 # 사용자가 직접 키를 채우는 JSON 파일. 두 위치 모두 확인(앞이 우선):
 #   data/secrets/_cred_key.json  (표준)  /  secrets/_cred_key.json  (루트 secrets)
 KEYS_FILE = SECRETS_DIR / "_cred_key.json"

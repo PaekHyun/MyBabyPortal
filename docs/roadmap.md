@@ -104,7 +104,7 @@ MyBabyPortal (웹 허브)
 - **추후 구현 희망**: 발음 채점 v1, 그림 보고 말하기, 문장 수준 피드백.
 - **STT**: **Groq Whisper API 우선** $\rightarrow$ 소진 시 **로컬 Whisper 폴백**.
 - **LLM/STT 전략**: **설정창에서 공급자 선택** — 무료 API(**Groq/Gemini**) 또는 **유료 API(개인 키)** 또는 **로컬 LLM(qwen3 14b/8b)** 중 선택하고 **폴백 순서**를 지정 → 모두 불가하면 "사용 불가" 메시지. (상세: Module5 §4.4)
-- ⚠️ `_cred_api.txt` 는 **비밀값 파일**이므로 소스 저장소(git)에 포함하지 않는다(secrets/ + .gitignore).
+- ⚠️ `_cred_key.json` 는 **비밀값 파일**이므로 소스 저장소(git)에 포함하지 않는다(secrets/ + .gitignore).
 - **추가 확정(상세: 모듈 6 문서)**: **LLM/STT 공급자 설정창**(무료/유료/로컬 + 폴백 순서), **나만의 단어장**(노트 연동), **발음 가이드(v2)**, **로컬 LLM 리소스 관리**(언로드/양자화).
 
 ### 2.7 모듈 7 — 가족 소통 게시판 (신설)
@@ -172,7 +172,7 @@ MyBabyPortal/
 │     ├─ english/        # 영어 도구(책 표지·음성 등)
 │     ├─ notes/          # 노트 첨부
 │     └─ board/          # 가족 게시판 사진
-├─ secrets/              # 소스코드 저장소 제외 (_cred_api.txt 등, .gitignore)
+├─ secrets/              # 소스코드 저장소 제외 (_cred_key.json 등, .gitignore)
 └─ links/                # 참조 프로젝트 심볼릭 링크
 ```
 

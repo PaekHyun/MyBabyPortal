@@ -456,22 +456,3 @@ def gamification(profile: int | None = None):
         row = db.query_one("SELECT * FROM gamification WHERE profile_id=?", (profile,))
         return dict(row) if row else {"profile_id": profile, "streak_current": 0, "level": 1, "points": 0}
     return {"all": [dict(r) for r in db.query("SELECT * FROM gamification")]}
-
-
-# ── LLM/STT 공급자 설정 (설정창) ──────────────────
-@router.get("/settings/llm")
-def get_llm_settings():
-    row = db.query_one("SELECT value FROM settings WHERE key='llm'")
-    import json
-    val = json.loads(row["value"]) if row else {}
-    cred_exists = config.CRED_FILE.exists()
-    return {"settings": val, "cred_file": str(config.CRED_FILE), "cred_present": cred_exists}
-
-
-@router.put("/settings/llm")
-def put_llm_settings(payload: dict):
-    import json
-    with db.tx() as c:
-        c.execute("INSERT INTO settings(key, value) VALUES('llm', ?) "
-                  "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(payload, ensure_ascii=False),))
-    return {"ok": True}

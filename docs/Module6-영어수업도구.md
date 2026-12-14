@@ -177,14 +177,14 @@
 | **LLM(번역·교정)** | 무료 API(Groq/Gemini) · 유료 API(개인 키) · 로컬(qwen3 14b/8b, Ollama) + **폴백 순서** | 연결 테스트 버튼 |
 | **STT(음성→텍스트)** | Groq Whisper(무료) · 로컬 Whisper | — |
 | **발음평가** | 없음(기본, STT 기반 보조 점수) · Azure Speech 등 발음평가 API | 정밀 모드 |
-| **키 입력/저장** | 입력 → `secrets/_cred_api.txt`(git 제외). 미입력 시 해당 옵션 비활성 | 평문 로그 금지 |
+| **키 입력/저장** | 입력 → `secrets/_cred_key.json`(git 제외). 미입력 시 해당 옵션 비활성 | 평문 로그 금지 |
 
 - **적용 범위**: 영어(모듈 6)뿐 아니라 **모듈 3 아이 일기의 AI 대화 가이드(vision)** 등 전역 LLM 소비처가 같은 설정을 공유한다.
 - **연결 테스트**: 선택 엔진의 사용 가능 여부를 설정 화면에서 즉시 확인.
 
 ### 7.2 자격증명 파일 규약
 ```
-secrets/_cred_api.txt   # git 제외
+secrets/_cred_key.json   # git 제외
 GROQ=xxxx
 GEMINI=xxxx
 OPENAI=xxxx        # 유료(선택)
@@ -245,7 +245,7 @@ AZURE_SPEECH_REGION=koreacentral
 ---
 
 ## 11. 보안 · 프라이버시
-- `_cred_api.txt` 등 비밀값은 `secrets/`(git 제외). 평문 로그 금지.
+- `_cred_key.json` 등 비밀값은 `secrets/`(git 제외). 평문 로그 금지.
 - 아동 음성·사진 외부 전송 여부 명시(로컬 우선). API 사용 시 사용량 상한(비용 폭주 방지).
 - LAN 전용. 업로드 검증(MIME·크기·경로).
 
@@ -288,7 +288,7 @@ AZURE_SPEECH_REGION=koreacentral
 7. **설정(⚙️) 화면 — 영어 항목**(LLM·STT·발음 엔진 + 폴백 순서 + 연결 테스트).
 8. 로컬 LLM 리소스 관리 + STT/TTS 지연 최적화.
 9. 게이미피케이션(Streak/레벨/배지) + 홈 위젯.
-10. `_cred_api.txt` → `secrets/` 이관, 사용량 상한.
+10. `_cred_key.json` → `secrets/` 이관, 사용량 상한.
 11. 테스트.
 
 ---

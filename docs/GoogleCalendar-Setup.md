@@ -13,7 +13,7 @@
 - [ ] **OAuth 클라이언트 ID/보안키** — 유형 **"데스크톱 앱"**
 - [ ] 캘린더 **4개**(가족·아이·엄마·아빠) 또는 사용 중인 캘린더의 **ID**
 - [ ] `data/secrets/google_calendar.json` (client_id/secret + calendar_ids)
-- [ ] (선택) `data/secrets/_cred_api.txt` (LLM/STT 키)
+- [ ] (선택) `data/secrets/_cred_key.json` (LLM/STT 키)
 
 ---
 
@@ -62,7 +62,7 @@ Google 캘린더 웹 → 왼쪽 목록 → 해당 캘린더 **⋮ → 설정 및
 > `main` 이 개인 기본 캘린더면 `"primary"` 로 두어도 됩니다.
 > `secrets/` 는 **git 제외**(절대 커밋 금지). `.example.*` 만 커밋됩니다.
 
-- [ ] (선택) `data/secrets/_cred_api.txt` — LLM/STT 키 (예시는 `_cred_api.example.txt`)
+- [ ] (선택) `data/secrets/_cred_key.json` — LLM/STT 키 (예시는 `_cred_key.example.json`)
 
 ---
 
