@@ -134,6 +134,8 @@ async def upload_book_images(book_id: int, files: list[UploadFile] = File(...), 
     if not b:
         raise HTTPException(404, "book not found")
     kind = b["kind"] or "read"
+    label = "그림보고말하기" if kind == "picture" else "따라읽기"
+    sid = b["series_id"] or 0
     # 파일명 순 정렬(대소문자 무시)
     parts = []
     for uf in files:
@@ -145,7 +147,7 @@ async def upload_book_images(book_id: int, files: list[UploadFile] = File(...), 
     saved = []
     for fname, data in parts:
         n += 1
-        meta = utils.save_upload("english", fname, data)
+        meta = utils.save_upload("english", fname, data, label, str(sid), str(book_id), "img")
         with db.tx() as c:
             cur = c.execute(
                 "INSERT INTO english_pages(book_id, page_no, orig_name, image_path, kind, created_at) "
@@ -254,7 +256,11 @@ def _process_page(pid: int, kind: str = "read", describe: bool = False, force: b
             c.execute("UPDATE english_pages SET ocr_text=?, text_en=?, translation=? WHERE id=?", (en, en, ko, pid))
         out.update({"ocr_text": en, "translation": ko})
         if en and (force or not row["audio_path"]):
-            meta = utils.save_upload("english-tts", f"p{pid}.mp3", b"", str(pid))
+            bk = db.query_one("SELECT series_id, kind FROM english_books WHERE id=?", (row["book_id"],))
+            k2 = row["kind"] or (bk["kind"] if bk else "read") or "read"
+            label = "그림보고말하기" if k2 == "picture" else "따라읽기"
+            sid = (bk["series_id"] if bk else 0) or 0
+            meta = utils.save_upload("english", f"p{pid}.mp3", b"", label, str(sid), str(row["book_id"] or 0), "tts")
             ap = str(utils.abs_path(meta["rel_path"]))
             if _tts_edge_sync(en, ap, voice=_tts_voice_name(), rate=_tts_rate_str()):
                 with db.tx() as c:
