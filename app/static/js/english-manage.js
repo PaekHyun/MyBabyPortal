@@ -177,8 +177,9 @@ export async function enManage() {
         <label class="tag" title="체크하면 이미 있는 단계도 다시 생성·합성해 덮어씁니다"><input type="checkbox" id="enPicForce" style="width:auto"> 🔁 모두 다시 (덮어쓰기)</label>
         <button class="primary" id="enBatchPicAll">🔊 AI로 읽어주기 (통합)</button>
         <button class="ghost" id="enBatchPicText">✍️ AI로 그림을 글자로 읽어주기</button>
+        <button class="ghost" id="enBatchPicTrans">🈳 번역</button>
         <button class="ghost" id="enBatchPicTts">🔊 TTS 재처리</button></div>
-      <div class="muted" style="margin-top:6px">페이지를 체크하고 순차 처리합니다. <b>통합</b>=없는 단계의 글자+mp3 생성(있는 단계는 재사용), <b>글자</b>=AI 설명 글자만(mp3 없음), <b>TTS</b>=기존 글자로 mp3 재합성(글자 없는 단계는 건너뜀). <b>🔁 모두 다시</b>를 체크하면 이미 있는 단계도 다시 만들어 덮어씁니다. 실패해도 기존 값은 유지됩니다.</div>
+      <div class="muted" style="margin-top:6px">페이지를 체크하고 순차 처리합니다. <b>통합</b>=없는 단계의 글자+mp3 생성(있는 단계는 재사용), <b>글자</b>=AI 설명 글자+번역만(mp3 없음), <b>번역</b>=기존 영어 글자를 한국어로 번역(mp3 불변), <b>TTS</b>=기존 글자로 mp3 재합성(글자 없는 단계는 건너뜀). <b>🔁 모두 다시</b>를 체크하면 이미 있는 단계도 다시 만들어 덮어씁니다. 실패해도 기존 값은 유지됩니다.</div>
       <div class="muted" id="enTreeMsg" style="margin-top:4px"></div>`
       : `<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
         <label class="tag"><input type="checkbox" id="enSelAll" style="width:auto"> 전체선택</label>
@@ -264,23 +265,26 @@ export async function enManage() {
       const msg = box.querySelector("#enTreeMsg");
       if (!ids.length) { if (msg) msg.textContent = "체크박스로 페이지를 먼저 선택하세요."; return; }
       const forceQ = ($("#enPicForce") && $("#enPicForce").checked) ? "&force=true" : "";
-      const btns = ["#enBatchPicAll", "#enBatchPicText", "#enBatchPicTts"].map((s2) => box.querySelector(s2));
+      const btns = ["#enBatchPicAll", "#enBatchPicText", "#enBatchPicTrans", "#enBatchPicTts"].map((s2) => box.querySelector(s2));
       btns.forEach((b) => b && (b.disabled = true));
-      let ok = 0, bad = 0, firstErr = "", nText = 0, nAudio = 0;
+      let ok = 0, bad = 0, firstErr = "", nText = 0, nAudio = 0, nTrans = 0;
       for (let i = 0; i < ids.length; i++) {
         if (msg) msg.textContent = `${label} ${i + 1}/${ids.length} 처리 중…`;
         try {
           const r = await api(`/english/pages/${ids[i]}/describe-all?step=${step}${forceQ}`, { method: "POST" });
-          const progressed = step === "tts" ? (r && r.audio > 0) : (r && r.done > 0);
-          if (progressed) { ok++; nText += (r && r.done) || 0; nAudio += (r && r.audio) || 0; }
+          const progressed = step === "tts" ? (r && r.audio > 0)
+            : step === "trans" ? (r && (r.trans || 0) > 0)
+            : (r && r.done > 0);
+          if (progressed) { ok++; nText += (r && r.done) || 0; nAudio += (r && r.audio) || 0; nTrans += (r && r.trans) || 0; }
           else {
             bad++;
             const lv = (r && r.levels) || [];
-            firstErr = firstErr || (lv.find((x) => x.reason && !x.text_en) || {}).reason || "진행 없음";
+            firstErr = firstErr || (lv.find((x) => x.ok === false) || {}).reason || "진행 없음";
           }
         } catch (e) { bad++; firstErr = firstErr || String(e.message || e).slice(0, 80); }
       }
-      const finalMsg = `완료: 페이지 성공 ${ok} · 실패 ${bad} — 글자 ${nText}단계 · mp3 ${nAudio}단계${firstErr ? " — " + firstErr : ""}`;
+      const stepStat = step === "trans" ? `번역 ${nTrans}단계` : `글자 ${nText}단계 · mp3 ${nAudio}단계`;
+      const finalMsg = `완료: 페이지 성공 ${ok} · 실패 ${bad} — ${stepStat}${firstErr ? " — " + firstErr : ""}`;
       btns.forEach((b) => b && (b.disabled = false));
       await renderBookPages(); await renderTree();
       const m2 = box.querySelector("#enTreeMsg");
@@ -288,6 +292,7 @@ export async function enManage() {
     };
     const bpAll = box.querySelector("#enBatchPicAll"); if (bpAll) bpAll.onclick = () => runBatchPic("all", "AI로 읽어주기(통합)");
     const bpText = box.querySelector("#enBatchPicText"); if (bpText) bpText.onclick = () => runBatchPic("text", "그림을 글자로 읽어주기");
+    const bpTrans = box.querySelector("#enBatchPicTrans"); if (bpTrans) bpTrans.onclick = () => runBatchPic("trans", "번역");
     const bpTts = box.querySelector("#enBatchPicTts"); if (bpTts) bpTts.onclick = () => runBatchPic("tts", "TTS 재처리");
     if ($("#enEditTxt")) {
       const msg = () => box.querySelector("#enEditMsg");

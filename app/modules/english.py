@@ -226,13 +226,33 @@ def create_page(payload: dict):
 
 
 def _gen_level(page_id: int, level: int, step: str = "all", force: bool = False) -> dict | None:
-    """한 단계 생성·저장. step: all(텍스트+mp3) | text(텍스트만) | tts(기존 텍스트로 mp3 재합성).
-    force=True: 이미 있는 단계도 다시 생성해 덮어씀(tts는 원래 재합성이라 영향 없음). 실패 시 기존 값 유지."""
+    """한 단계 생성·저장. step: all(텍스트+mp3) | text(텍스트만) | tts(기존 텍스트로 mp3 재합성)
+    | trans(기존 텍스트를 한국어로 번역 — 비전/TTS 호출 없음).
+    force=True: 이미 있는 단계도 다시 생성해 덮어씀(tts·trans는 해당 단계만 재정비). 실패 시 기존 값 유지."""
     row = db.query_one("SELECT * FROM english_pages WHERE id=?", (page_id,))
     if not row:
         return None
     cached = db.query_one("SELECT * FROM english_phrase_cache WHERE page_id=? AND level=?", (page_id, level))
     has_cached_text = bool(cached and cached["text_en"])
+    if step == "trans":
+        # 번역 단계: 기존 text_en을 한국어로 번역해 저장 (비전·TTS 호출 없음, mp3 불변)
+        if not has_cached_text:
+            return {"level": level, "ok": False, "reason": "단계 텍스트 없음 — '글자로 읽어주기' 먼저 실행"}
+        txt_en, audio = cached["text_en"], cached["audio_path"]
+        if cached["text_ko"] and not force:
+            return {"level": level, "text_en": txt_en, "text_ko": cached["text_ko"],
+                    "audio": bool(audio), "cached": True, "trans": True}
+        ko = llm.translate_en_to_ko(txt_en)
+        if ko:
+            with db.tx() as c:
+                c.execute("UPDATE english_phrase_cache SET text_ko=? WHERE page_id=? AND level=?",
+                          (ko, page_id, level))
+                c.execute("UPDATE english_pages SET text_ko=? WHERE id=?", (ko, page_id))
+            return {"level": level, "text_en": txt_en, "text_ko": ko,
+                    "audio": bool(audio), "cached": False, "trans": True}
+        return {"level": level, "text_en": txt_en, "text_ko": cached["text_ko"] or "",
+                "audio": bool(audio), "cached": True, "ok": False,
+                "reason": "번역 실패(LLM 미설정/오류) — 기존 값 유지"}
     if step in ("all", "text") and (force or not has_cached_text):
         img_abs = None
         if row["image_path"]:
@@ -284,15 +304,17 @@ def _gen_levels(page_id: int, levels=None, step: str = "all", force: bool = Fals
 
 @router.post("/pages/{pid}/describe-all")
 def describe_all(pid: int, step: str = "all", force: bool = False):
-    """AI로 읽어주기: step=all(통합 텍스트+mp3) | text(글자만) | tts(기존 텍스트로 mp3 재합성).
+    """AI로 읽어주기: step=all(통합 텍스트+mp3) | text(글자만) | tts(기존 텍스트로 mp3 재합성)
+    | trans(기존 텍스트를 한국어로 번역).
     force=true: 이미 있는 단계도 다시 생성해 덮어쓰기(LLM/TTS 실패 시 기존 값 유지)."""
     if not db.query_one("SELECT id FROM english_pages WHERE id=?", (pid,)):
         raise HTTPException(404, "page not found")
-    step = step if step in ("all", "text", "tts") else "all"
+    step = step if step in ("all", "text", "tts", "trans") else "all"
     out = _gen_levels(pid, step=step, force=force)
     ok = sum(1 for x in out if x.get("text_en"))
     aud = sum(1 for x in out if x.get("audio"))
-    return {"ok": True, "step": step, "force": force, "levels": out, "done": ok, "audio": aud}
+    tr = sum(1 for x in out if x.get("trans"))
+    return {"ok": True, "step": step, "force": force, "levels": out, "done": ok, "audio": aud, "trans": tr}
 
 
 def _tts_voice_name() -> str:
