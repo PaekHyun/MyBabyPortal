@@ -37,7 +37,7 @@ export async function viewSettings() {
   const body = $("#setBody");
   if (_setTab === "general") {
     body.innerHTML = `<div class="card"><h3>💾 설정 파일 (JSON) — 다른 PC에서 똑같이 사용</h3>
-      <div class="muted">설정은 서버 데이터베이스의 <b>settings 테이블(data/portal.db)</b>에 저장됩니다. 비밀값(API 키)은 <b>data/secrets/_cred_key.json</b> 파일에 따로 저장되며(git 제외) 내보내기에 <b>포함되지 않습니다</b>.</div>
+      <div class="muted">설정은 서버 데이터베이스의 <b>settings 테이블(data/portal.db)</b>에 저장됩니다. 비밀값(API 키)은 <b>data/secrets/_cred_key.json</b> 파일에 따로 저장되며(git 제외) 내보내기에 <b>포함되지 않습니다</b>. 내보내기 파일은 <b>브라우저 다운로드 폴더</b>(기록: Ctrl+J)에 저장됩니다.</div>
       <div class="row" style="margin-top:10px">
         <button class="primary" id="setExport">💾 JSON으로 내보내기</button>
         <button class="ghost" id="setImportBtn">📥 JSON 불러오기</button>
@@ -48,15 +48,16 @@ export async function viewSettings() {
     $("#setExport").onclick = async () => {
       try {
         const d = await api("/settings/export");
+        const fname = `mybabyportal-settings-${new Date().toISOString().slice(0, 10)}.json`;
         const blob = new Blob([JSON.stringify(d, null, 2)], { type: "application/json" });
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        a.download = `mybabyportal-settings-${new Date().toISOString().slice(0, 10)}.json`;
+        a.download = fname;
         document.body.appendChild(a);
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-        $("#setFileMsg").textContent = `내보냈습니다 — 설정 ${Object.keys(d.settings || {}).length}개를 다운로드했습니다.`;
+        $("#setFileMsg").textContent = `⬇ ${fname} — 브라우저 다운로드 폴더에 저장됩니다(다운로드 기록: Ctrl+J). 설정 ${Object.keys(d.settings || {}).length}개 포함, API 키는 제외.`;
       } catch (e) { $("#setFileMsg").textContent = "내보내기 실패: " + (e.message || e); }
     };
     $("#setImportBtn").onclick = () => $("#setImportFile").click();

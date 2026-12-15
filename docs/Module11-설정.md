@@ -80,7 +80,7 @@
   - **그림 보고 말하기 단계 프롬프트**: **사용 단계 수(1~20, 기본 5)** + **역할/지시** + **단계별 프롬프트(1~20, ➕추가/🔄기본값)** + **공통 규칙** — AI 프롬프트를 직접 편집(`pic_role`/`pic_level_prompts`/`pic_rules`/`pic_level_count`)
   - **번역 프롬프트(영→한)**: **따라 읽기**(업로드 OCR 후 번역·번역 재처리)와 **그림 보고 말하기**(자료관리 🈳 번역 버튼)가 **각각 따로** 저장(`read_trans_prompt`/`pic_trans_prompt`, 🔄기본값 버튼). 그림 **생성**(통합·글자로 읽어주기)의 번역은 단계 프롬프트의 text_ko 지시 사용
   - **발음평가(Azure Speech Pronunciation)**: 리전·키. **키 없으면 말하기 평가 체크박스 비활성**(백엔드 400)
-- **일반 탭(동작)**: **설정 JSON 내보내기/불러오기** — 다른 PC에서 동일하게 사용(API 키 제외, `data/secrets/_cred_key.json` 별도 복사)
+- **일반 탭(동작)**: **설정 JSON 내보내기/불러오기** — 다른 PC에서 동일하게 사용(API 키 제외, `data/secrets/_cred_key.json` 별도 복사). 내보내기 후 메시지에 **파일명 + 저장 위치(브라우저 다운로드 폴더, 기록 Ctrl+J)** 안내. 내보내기는 API 키 제외 **전체 설정 키** 포함(불리언 3종 `en_wrap_pages`·`english_speaking_enabled`·`kid_crop_default` / JSON 2종 `board_authors`·`pic_level_prompts` 타입 변환)
 - **자격증명 파일**: `data/secrets/_cred_key.json`(또는 `secrets/_cred_key.json`). 화면 입력 > 파일, git 제외. LLM은 `llm`/`llm2`/`llm3`(공통)·`llm_read`/`llm_picture`(+`2`/`3`) 섹션
 - **검증**: `GET/PUT /settings` 실행(줄간격·TTS·wrap·LLM 용도별·키 파일 인식) 통과
 - **미구현**: 진도·노트 세부 설정(자리만)

@@ -480,7 +480,7 @@ def _is_secret(key: str) -> bool:
 @router.get("/export")
 def export_settings():
     """설정을 JSON으로 내보낸다 — 다른 PC 이관용. 비밀값(API 키)은 제외."""
-    bool_keys = {"en_wrap_pages", "english_speaking_enabled"}
+    bool_keys = {"en_wrap_pages", "english_speaking_enabled", "kid_crop_default"}
     json_keys = {"board_authors", "pic_level_prompts"}
     out: dict = {}
     for r in db.query("SELECT key, value FROM settings ORDER BY key"):
