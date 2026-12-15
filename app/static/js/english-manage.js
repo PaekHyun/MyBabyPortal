@@ -185,9 +185,10 @@ export async function enManage() {
         <label class="tag"><input type="checkbox" id="enSelAll" style="width:auto"> 전체선택</label>
         <span class="muted" id="enSelCount"></span>
         <button class="primary" id="enBatchAll">🔁 전부 재처리</button>
+        <button class="ghost" id="enBatchOcr">📄 OCR 재처리</button>
         <button class="ghost" id="enBatchTr">🌐 번역 재처리</button>
         <button class="ghost" id="enBatchTts">🔊 TTS 재처리</button></div>
-      <div class="muted" style="margin-top:6px">페이지를 체크하고 순차 재처리합니다. <b>전부</b>=OCR·번역·TTS 다시, <b>번역</b>=기존 영어로 재번역, <b>TTS</b>=기존 영어로 mp3 재합성. 실패해도 기존 값은 유지됩니다.</div>
+      <div class="muted" style="margin-top:6px">페이지를 체크하고 순차 재처리합니다. <b>전부</b>=OCR·번역·TTS 다시, <b>OCR</b>=이미지에서 영어 재추출(번역·TTS는 유지 — 필요하면 이어서 번역/TTS 재처리나 '전부' 실행), <b>번역</b>=기존 영어로 재번역, <b>TTS</b>=기존 영어로 mp3 재합성. 실패해도 기존 값은 유지됩니다.</div>
       <div class="muted" id="enTreeMsg" style="margin-top:4px"></div>`}
       ${(!isPic && selPage) ? `<div class="row" style="margin-top:8px"><button class="ghost" id="enEditTxt">✏ 텍스트 수정</button><button class="ghost" id="enRedo">🔁 다시 번역·읽기</button></div>
       <div id="enEdit" style="display:none;margin-top:8px"><textarea id="enEditArea" style="width:100%;min-height:110px;font-family:inherit"></textarea>
@@ -239,7 +240,7 @@ export async function enManage() {
       const ids = Object.keys(ENMSEL).filter((k) => ENMSEL[k]).map(Number).sort((a, b) => a - b);
       const msg = box.querySelector("#enTreeMsg");
       if (!ids.length) { if (msg) msg.textContent = "체크박스로 페이지를 먼저 선택하세요."; return; }
-      const btns = ["#enBatchAll", "#enBatchTr", "#enBatchTts"].map((s2) => box.querySelector(s2));
+      const btns = ["#enBatchAll", "#enBatchOcr", "#enBatchTr", "#enBatchTts"].map((s2) => box.querySelector(s2));
       btns.forEach((b) => b && (b.disabled = true));
       let ok = 0, bad = 0, firstErr = "";
       for (let i = 0; i < ids.length; i++) {
@@ -257,6 +258,7 @@ export async function enManage() {
       if (m2) m2.textContent = finalMsg;
     };
     const bAll = box.querySelector("#enBatchAll"); if (bAll) bAll.onclick = () => runBatch("all", "전부 재처리(OCR·번역·TTS)", "&force=true");
+    const bOcr = box.querySelector("#enBatchOcr"); if (bOcr) bOcr.onclick = () => runBatch("ocr", "OCR 재처리(영어 재추출)", "");
     const bTr = box.querySelector("#enBatchTr"); if (bTr) bTr.onclick = () => runBatch("translate", "번역 재처리", "");
     const bTts = box.querySelector("#enBatchTts"); if (bTts) bTts.onclick = () => runBatch("tts", "TTS 재처리", "");
     // ── 일괄 처리(그림 보고 말하기): 체크박스 선택 → 통합 / 글자만 / TTS ──

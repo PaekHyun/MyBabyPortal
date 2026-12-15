@@ -346,16 +346,35 @@ def _process_page(pid: int, kind: str = "read", describe: bool = False, force: b
 
     - read(따라 읽기): OCR(영어 추출) → LLM 번역(영→한) → TTS 서버 생성(있으면).
       force=True 면 번역·TTS를 다시 생성(텍스트 수정 후).
-      step: "all"(전체) | "translate"(기존 영어로 번역만 재생성) | "tts"(기존 영어로 mp3만 재생성).
-      번역·TTS 실패 시 기존 값은 지우지 않는다.
+      step: "all"(전체) | "ocr"(이미지에서 영어 재추출만 — 번역·TTS는 그대로, 그 이후는 번역/TTS 재처리나 'all'로)
+            | "translate"(기존 영어로 번역만 재생성) | "tts"(기존 영어로 mp3만 재생성).
+      번역·TTS 실패 시 기존 값은 지우지 않는다. OCR 실패·빈 결과도 기존 값 유지(비파괴).
     - picture(그림): describe=true 면 1~5단계 AI 설명 생성.
     """
     row = db.query_one("SELECT * FROM english_pages WHERE id=?", (pid,))
     if not row:
         return {"id": pid, "ok": False}
     out: dict = {"id": pid}
+    if step == "ocr" and kind != "read":
+        return {"id": pid, "ok": False, "reason": "OCR 재처리는 따라 읽기 페이지 전용입니다"}
     if kind == "read":
         en_all = (row["ocr_text"] or row["text_en"] or "").strip()
+        if step == "ocr":
+            # OCR 재처리: 이미지에서 영어만 재추출 — 번역·TTS는 건드리지 않는다(비파괴).
+            img = row["image_path"]
+            if not img:
+                return {"id": pid, "ok": False, "reason": "이미지 없음 — OCR 불가"}
+            try:
+                en = (ocr.ocr_image(str(utils.abs_path(img))) or "").strip()
+            except Exception as e:  # noqa: BLE001
+                return {"id": pid, "ok": False,
+                        "reason": f"OCR 실패({type(e).__name__}) — 기존 값 유지",
+                        "ocr_error": f"{type(e).__name__}: {e}"}
+            if not en:
+                return {"id": pid, "ok": False, "reason": "OCR 결과 없음 — 기존 값 유지"}
+            with db.tx() as c:
+                c.execute("UPDATE english_pages SET ocr_text=?, text_en=? WHERE id=?", (en, en, pid))
+            return {"id": pid, "ok": True, "ocr_text": en}
         if step == "translate":
             if not en_all:
                 return {"id": pid, "ok": False, "reason": "영어 텍스트 없음(OCR 먼저)"}
@@ -476,13 +495,13 @@ def get_page_image(pid: int):
 def process_page(pid: int, force: bool = False, step: str = "all"):
     """페이지 수동 재처리 — read: OCR→번역→TTS / picture: 1~5단계 설명.
 
-    force=텍스트 수정 후 재생성. step: all(전체) | translate(번역만) | tts(TTS만).
+    force=텍스트 수정 후 재생성. step: all(전체) | ocr(이미지에서 영어 재추출만) | translate(번역만) | tts(TTS만).
     """
     row = db.query_one("SELECT kind FROM english_pages WHERE id=?", (pid,))
     if not row:
         raise HTTPException(404, "page not found")
-    if step not in ("all", "translate", "tts"):
-        raise HTTPException(400, "step은 all|translate|tts 중 하나여야 합니다")
+    if step not in ("all", "ocr", "translate", "tts"):
+        raise HTTPException(400, "step은 all|ocr|translate|tts 중 하나여야 합니다")
     return {"ok": True, "result": _process_page(pid, kind=row["kind"] or "read", describe=(row["kind"] == "picture"), force=force, step=step)}
 
 

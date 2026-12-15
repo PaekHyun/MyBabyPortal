@@ -320,7 +320,7 @@ AZURE_SPEECH_REGION=koreacentral
   - 페이지 행에 **OCR 텍스트 미리보기 + 배지**(🖼 그림 / 🌐 번역 / 🔊 말하기 ●○).
   - 그림 모드에서 페이지 선택 시 **1~5단계 텍스트·mp3 유무를 펼쳐 표시**(`GET /english/pages/{id}/levels`).
   - **이름 수정**: 시리즈·책 옆 **✏** → 인라인 입력(Enter/✓ 저장, ESC/✕ 취소) — `PATCH /english/series/{id}` · `PATCH /english/books/{id}`(빈 이름 400, 없음 404).
-  - **일괄 재처리(따라읽기)**: 페이지 행 **체크박스**(☑ 전체선택, 선택 n장 카운트) → **🔁 전부 재처리 / 🌐 번역 재처리 / 🔊 TTS 재처리** — `POST /english/pages/{id}/process?step=all|translate|tts` 순차 실행 + 성공/실패 결과 메시지. 번역·TTS **실패 시 기존 값 유지**(비파괴).
+  - **일괄 재처리(따라읽기)**: 페이지 행 **체크박스**(☑ 전체선택, 선택 n장 카운트) → **🔁 전부 재처리 / 📄 OCR 재처리 / 🌐 번역 재처리 / 🔊 TTS 재처리** — `POST /english/pages/{id}/process?step=all|ocr|translate|tts` 순차 실행 + 성공/실패 결과 메시지. **OCR 재처리**는 이미지에서 영어만 재추출(`ocr_text`/`text_en` 갱신, 번역·TTS는 유지 — 필요하면 이어서 번역/TTS 재처리나 '전부' 실행). 번역·TTS **실패 시 기존 값 유지**, OCR 실패·빈 결과도 기존 값 유지(비파괴).
 
 ### 15.2 따라 읽기
 - 그림 + 영어(OCR) + 번역. **🔊 AI가 읽어주기** + **⏹ 정지** 버튼, 속도 선택(**0.5/0.8/1.0/1.25×**, 기본 1.0×).
