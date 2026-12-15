@@ -3,7 +3,7 @@
 export const API = "/api/v1";
 export const $ = (s, el = document) => el.querySelector(s);
 export const el = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstChild; };
-export const esc = (s) => (s ?? "").toString().replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+export const esc = (s) => (s ?? "").toString().replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // 개행 보존(esc 후 줄바꿈만 <br> 로). 사용자 입력 표시용.
 export const nl2br = (s) => esc(s).replace(/\r?\n/g, "<br>");
 export const today = () => new Date().toISOString().slice(0, 10);
