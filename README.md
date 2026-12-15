@@ -104,3 +104,4 @@ python serve.py https     # 0.0.0.0 바인딩 + 자체 서명 인증서 자동 �
 - 설치·실행·LAN·HTTPS·방화벽: **[SETUP.md](SETUP.md)**
 - 구글 캘린더 연동: **[docs/GoogleCalendar-Setup.md](docs/GoogleCalendar-Setup.md)**
 - 모듈별 설계·**구현 현황**: `docs/Module1~10*.md`, `docs/Module11-설정.md`, `docs/roadmap.md`
+- 수정 내역(체인지로그): **[docs/CHANGELOG.md](docs/CHANGELOG.md)** — 저장소 시작부터의 전체 커밋 이력

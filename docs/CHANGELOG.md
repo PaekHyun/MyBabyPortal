@@ -1,0 +1,135 @@
+# MyBabyPortal — 수정 내역 (Changelog)
+
+> 저장소 시작(2026-12-11)부터의 **전체 커밋 이력**입니다. 날짜순(최신 먼저)으로 묶었고,
+> 각 날짜의 **핵심** 요약과 함께 커밋 해시·제목 원문을 그대로 나열합니다.
+> 모듈별 상세 설계·구현 현황은 `docs/Module*.md`가 기준이며, 이 문서는 이력 색인입니다.
+>
+> 마지막 업데이트: 2026-12-15 · 총 83커밋
+
+---
+
+## 2026-12-15 (14커밋)
+
+**핵심**
+
+- **영어 학습**: 모드 순서를 **따라 읽기 우선**으로 변경(기본 모드도 따라 읽기) — 📖 따라 읽기 → 🖼 그림 보고 말하기 → 📓 단어장
+- **영어 자료관리(그림 트리)**: 체크박스 일괄 처리 3종(🔊 AI로 읽어주기(통합) · ✍️ AI로 그림을 글자로 읽어주기 · 🔊 TTS 재처리) + 페이지 상태 배지 3단계(초록 완전색/주황 반칸/회색 빈 원) + **🔁 모두 다시(덮어쓰기)** 체크박스 — 이미 있는 단계도 재생성
+- **TTS 속도**: 1.0× = TTS 자연속도의 75% (재생 배속 = 선택 × 0.75 ÷ 기준속도 1.25) — 양 학습 모드 동일 공식
+- **설정**: 아이 일기 탭 옵션 3종(원근 보정 기본값·구글 일정 이모지·아이 이름) + 이모지 모음 팔레트(클릭 삽입) + 부모 일기 엄마/아빠 구글 이모지 + 설정 JSON 내보내기/불러오기(API 키 제외) + 그림 단계 프롬프트 설정화
+- **수정**: 덮어쓰기 재처리 500(`llm.py`의 `from . import settings` → `from .modules import settings`) · esc() 어퍼스트로피 누락('가 undefined) · 학습 트리 우측 컬럼 240→320px+좌측 정렬
+- **홈**: 다가오는 일정에 어제 종료 일정 포함 문제 — 구글 종일 일정의 배타적 종료일(종료일+1) 하루 보정(`calendar.js` coversDate 동일 규칙)
+
+**전체 커밋**
+
+- `0ee878b` fix(홈): 다가오는 일정에 어제 종료 일정이 포함되던 문제
+- `9b1960d` fix(영어): describe_picture의 settings import 경로 오류로 덮어쓰기 재처리 시 500
+- `1519175` feat(영어): 그림 일괄 처리에 '모두 다시(덮어쓰기)' 체크박스 추가
+- `3d6d729` feat(영어): 학습 모드 순서를 따라 읽기 → 그림 보고 말하기 → 단어장으로 변경
+- `e8007e8` feat(영어): 자료관리 그림 트리 체크박스 일괄 처리 3종 + 상태 배지 3단계
+- `2a547b1` feat(설정): 이모지 모음 팔레트 + 부모 일기 엄마/아빠 구글 이모지
+- `f197f4f` feat(설정): 아이 일기 탭 옵션 3종 추가 — 원근 보정 기본값·구글 일정 이모지·아이 이름
+- `6c27d5b` fix(영어): 학습 트리 오른쪽 컬럼 확대(240→320px) + 시리즈·책 버튼 좌측 정렬
+- `39905bd` fix(공통): esc() 어퍼스트로피 누락으로 이름·본문의 '가 undefined가 되던 버그 수정
+- `c0ecf31` feat(설정·영어): 설정 JSON 내보내기/불러오기 + 그림 보고 말하기 단계 프롬프트 설정화
+- `7ad950f` fix(영어): 1.0× 속도를 TTS 자연속도보다 25% 느리게 (재생 배속 = 선택×0.75÷기준속도)
+- `4b9e959` feat(영어): 속도 옵션 정리·시리즈/책 이름 수정·일괄 재처리·번역 글자 크기·그림모드 글자 가리기
+- `63984bb` docs(SETUP 12.1): AMD/Intel 내장그래픽(예: Ryzen 7640HS)은 Paddle GPU 불가 → CPU 안내 추가
+- `8026be5` docs(SETUP 12.1): PaddleOCR GPU 설치를 snap2read 방식(세대 확인→세대별 설치 명령 표→GPU 인식 확인)으로 명확화
+
+
+## 2026-12-14 (46커밋)
+
+**핵심**
+
+- **프론트엔드 모듈화**: app.js(1,630줄)를 모듈별 네이티브 ES 모듈 16개로 분할 — 빌드 단계 없음(`js/main.js` 엔트리)
+- **영어 그림 모드**: 비전 LLM으로 이미지 직접 전송(단계별 텍스트+mp3 캐시) · OCR 텍스트 폴백 제거(비전 전용) · 단계 재분배(1~4→1~5단계 쉽게)
+- **영어 학습/자료관리**: 책 단위 페이지 이동(+권 끝에서 넘기기) · TTS 기준속도 1.25× · 정지 버튼 · 저장 경로 english/{모드}/{시리즈}/{책}/{img|tts} 정리 · 삭제 시 mp3/폴더/단어장 참조 정리 보강
+- **LLM**: 용도별(공통/따라읽기/그림) 엔진 분리 + 1·2·3순위 폴백 + groq base_url 강제(404 해결) + 번역/그림설명 로그
+- **OCR(PaddleOCR)**: 엔진 프로세스당 1회 로드+warmup · GPU 미지원 아키텍처(5070Ti 등) → CPU 자동 폴백 · 한글/비ASCII 경로 PIL 로드 · 모델 동봉·캐시 동기화
+- **설정 UI**: 탭당 저장 버튼 1개로 통일 · 잘못된 대입(`$(...) = null`) 문법 오류 수정
+
+**전체 커밋**
+
+- `eb93e81` docs: 모듈화 기록의 커밋 해시 참조 갱신 (리베이스 후 4b210d3)
+- `a6d0ba0` docs: 프론트엔드 모듈화 기록 문서 추가 (app.js 분할 + .js MIME 수정 내역)
+- `4b210d3` refactor(프론트): app.js(1,630줄)를 모듈별 ES 모듈로 분할 — js/ 16파일
+- `1eb312b` docs(영어/설정): Module6 §15·Module11 §7·README·SETUP 최신화(비전/용도별 LLM 3순위/단계 저장/파일구조/설정 저장통일)
+- `bea36b7` fix(영어 학습): 권 끝에서 넘기기 켜면 ◀▶ 비활성화하지 않음(wrap 반영)
+- `96df849` feat(설정 UI): 탭당 저장 버튼 1개로 통일(영어/캘린더/게시판/부모일기) — 영어 탭은 전 항목 한 번에 저장(권끝 넘기기 포함)
+- `3c4336e` change(그림 단계): 5단계(가장 어려움) 제거, 1~4단계를 1~5단계로 재분배(쉽게) + 힌트 갱신
+- `969b630` feat(자료관리 트리): 그림 모드 페이지 선택 시 1~5단계 텍스트·mp3 유무를 펼쳐 표시(+ /pages/{id}/levels API)
+- `9f46f4e` fix(설정): '$("#setOcrSave") = null;' 잘못된 대입 제거 — Invalid left-hand side in assignment 오류 해결
+- `3002d9d` change(그림): OCR 텍스트 폴백 제거 — 비전 전용(이미지 없거나 비전 실패면 단계 생성 안 함)
+- `e86e1a6` feat(그림 비전): 그림보고 말하기를 이미지 직접 전송(비전 모델)으로 — llm 비전 경로(image_url/inline/ollama images)+텍스트 폴백, groq base_url 교정
+- `fa4f577` fix(LLM): engine=groq 은 잘못된 base_url(로컬 등) 무시하고 공식 api.groq.com 강제 — 404 해결
+- `6fc5885` fix(영어): 페이지 삭제 시 단계(1~5) mp3 파일도 삭제, 책 삭제 시 단계 mp3 정리 보강
+- `2c894a8` feat(그림보고 말하기): 단계(1~5)별 텍스트+mp3 저장(캐시 audio_path) + 단계 오디오 서빙 + 재생에 단계 mp3 사용(기준 1.25x)
+- `9ce59e5` feat(LLM): 용도별(공통/따라읽기/그림보고말하기) 엔진 분리 - 설정탭 3종 x 3순위 + 파일(llm_read/llm_picture) 지원
+- `8fbc69b` fix(영어): 그림보고 말하기의 영어/번역 줄간격도 설정값(en_line_height/en_ko_line_height) 사용(1.6 하드코딩 제거)
+- `dfeb46f` feat(LLM 파일): _cred_key.json 의 llm2/llm3 섹션(2·3순위 폴백) 지원 + 예시 갱신
+- `1731234` feat(LLM): 엔진 폴백 1·2·3순위(1단계 실패 시 2→3단계 자동 시도) + 설정 화면 3단계 입력
+- `0b6aef8` feat(영어 학습): 페이지 표시/이동을 책 단위로(1/14), 끝에서 ◀▶ 비활성 + wrap 옵션(en_wrap_pages) 설정 추가
+- `01a12c9` feat(로그): 번역/그림설명 성공·실패·미설정 로그 추가([translate]/[describe]) — 조용한 실패 방지
+- `b54c529` fix(영어): 페이지/책 삭제 시 단어장 page_id 참조 정리(NULL) — 번역·단어장 삭제 정합성 보강
+- `92c7329` fix(영어): 책/페이지 삭제 시 TTS 파일 + 책 폴더(img/tts)까지 삭제(utils.delete_dir 추가)
+- `dfc909b` feat(영어 학습): AI가 읽어주기 옆에 정지 버튼 추가(mp3 pause+reset, 브라우저 TTS cancel)
+- `ce85746` feat(TTS 속도): 기준속도 1.25x(mp3 생성) + 학습 기본 재생 1.0x(=1/1.25), mp3 playbackRate=선택/기준, 브라우저TTS는 절대값
+- `f5da644` feat(자료관리 트리): 페이지마다 OCR 텍스트 미리보기 + 그림/번역/말하기 파일 유무 배지 표시
+- `c50b520` fix(자료관리): 시리즈 목록/책 만들기 드롭다운을 모드(kind)별로 필터 — 따라읽기↔그림보고말하기 시리즈·책 공유 제거
+- `1abacea` feat(영어 파일): 저장 경로를 english/{따라읽기|그림보고말하기}/{시리즈ID}/{책ID}/{img|tts} 로 정리
+- `6649fdd` fix(TTS): async 업로드에서 asyncio.run 실패로 mp3 미생성 — 스레드 루프로 합성, 실패 로그 추가, edge-tts 의존성 추가
+- `e5b4681` feat(영어): 한글(번역) 본문 줄간격 옵션 추가(en_ko_line_height) + 설정 저장 후 화면 갱신(줄간격/TTS)
+- `a6c3e3b` docs(OCR): RTX 50(sm_120)=cu129 안내(README/SETUP/requirements-ocr-gpu) — 5070Ti 설치법
+- `4d62cd0` fix(OCR): 기본 device=cpu(GPU 아키텍처 미지원 회피), 모델명 지정 시 lang 미전달(경고 제거)
+- `a974ff8` feat(OCR): 모델 동봉·캐시 동기화 이식(app/ocr.sync_models_to_cache) + download_models.py, .gitignore/SETUP 갱신
+- `25af55e` fix(OCR): snap2read 방식과 정렬 — 경로 우선 전달, 비ASCII 경로만 PIL 배열
+- `e557904` fix(OCR): GPU 폴백 조건 확대(cuda/cudnn DLL 오류까지) — CPU 자동 전환 강화
+- `07a282f` fix(OCR): GPU 미지원 아키텍처(5070Ti/sm_120 등) 시 자동 CPU 폴백 + device 옵션(env PORTAL_OCR_DEVICE)
+- `6262037` fix(OCR): 한글/비ASCII 경로에서 cv2.imread 실패로 OCR이 빈 결과가 되던 문제 — PIL로 읽어 배열 전달, 오류 노출
+- `df71e1d` fix(영어): 자료관리 트리 미표시(TDZ selPage) 수정, 시리즈 목록을 모드별로 분리(그림/따라읽기 DB 분리 보강)
+- `59357bc` feat(영어 UI): 학습 트리를 오른쪽 옆으로 복원(삭제 없음), 자료관리 트리는 하단에 삭제 포함 유지
+- `23ef6c2` feat(영어): 기본 읽기속도 1.0x, 텍스트수정을 자료관리로 이동, 학습/자료관리 트리 하단 배치+페이지/책/시리즈 삭제, GET /pages/{id}
+- `3f10a40` chore(OCR): PaddleX 'Model files already exist' 로그 억제 + 시작 시 엔진 1회 미리 로드(warmup)
+- `0959536` fix(구글): google_calendar.json/token.json 도 두 위치(data/secrets, 루트 secrets)에서 읽도록 — secrets 폴더째 복사 후 동기화 안되던 문제
+- `139346d` chore(정리): 미사용 _cred_api.txt(레거시) 제거 — _cred_key.json 일원화, 죽은 /settings/llm 엔드포인트·CRED_FILE 정리, 문서 갱신
+- `e520551` perf(OCR): PaddleOCR 엔진을 프로세스당 1회만 로드(캐시)+스레드 락, 모델 소스체크 생략 — 매 호출 재로딩 제거
+- `15834e8` feat(영어 따라읽기): TTS 여자/남자 음성+기본 1.25x, 텍스트 수정→재번역/재읽기, 페이지 삭제
+- `691f4de` fix(영어 학습): 그림이 잘려 보이던 문제 — 큰 이미지 object-fit:contain(전체 표시)
+- `c0faa22` feat(영어): 업로드 진행 상태(장별) + 학습 본문 줄간격 설정 + OCR 줄바꿈 문장 병합
+
+
+## 2026-12-11 (23커밋)
+
+**핵심**
+
+- **저장소 시작**: CodebyWork 내용을 저장소 루트로 승격(새 이력)
+- **영어 모듈 기초**: 학습/자료관리 서브탭 · 학습 2모드(그림 보고 말하기/따라 읽기)+오른쪽 트리뷰 · 단어장(검색형 사전: LLM 한↔영+dictionaryapi) · 시리즈/책/페이지 트리 · 업로드 OCR→번역 파이프라인
+- **자료 구조**: 모드별 자료 분리(kind=read/picture) — 그림책/읽기책 공유 제거 · 그림 단계(1~5)별 AI설명 캐시
+- **키 관리**: `data/secrets/_cred_key.json`(LLM/Azure) 지원 + 두 위치 병합 · base_url 별칭 · 키 없는 자체 LLM 서버 허용
+- **OCR**: Tesseract 제거 → PaddleOCR 전용(CPU/GPU 택1) · requirements 분리(기본/CPU/GPU)
+
+**전체 커밋**
+
+- `2710e45` chore(요구사항): OCR용 requirements 파일 분리(기본/CPU/GPU) + SETUP·README·Module6 안내
+- `b847640` refactor(영어 OCR): Tesseract 제거, PaddleOCR 전용(CPU/GPU 설치 택1), 설정·문서·requirements 정리
+- `a998891` docs+feat(영어 OCR): SETUP/README/Module6/11 정리, requirements(OCR/TTS), 설정 OCR 엔진 선택
+- `509ccbb` feat(영어 따라읽기): 업로드 시 OCR->번역 파이프라인(+서버TTS 옵션), 트리 재처리 버튼, app/ocr.py
+- `585a44a` feat(영어 자료관리): 시리즈 먼저 배치, 업로드 옵션(AI단계 미리읽기), 트리 페이지 선택+AI 1~5단계 버튼
+- `653113a` fix(영어): enLearn이 상단 서브탭(학습/자료관리)을 지우던 문제 — #enBody 안에만 렌더
+- `4caeb4f` fix(영어): 유실된 enLearn(학습 모드 디스패처) 복원 — 'enLearn is not defined' 해결
+- `e00bcc5` feat(라우터): ?view= 쿼리 지원(미리보기·직접링크 편의), app.js v50
+- `6ae8045` feat(영어 자료관리): 시리즈/책/페이지 트리(기본 접힘, 삭제) 추가, 학습 트리 오름차순 정렬
+- `a63d031` feat(영어 자료관리): 그림 업로드(파일명 순)+페이지 삭제+학습 트리 페이지 썸네일, +그림 추가
+- `bbbc938` feat(설정): LLM base_url 입력+예시(자체서버/Groq/Ollama), 설명을 사전·OCR번역·그림설명으로 확장
+- `0f5df5a` docs(영어/설정): 영어 탭 3모드·모드별 자료분리·단계캐시·검색형 단어장·_cred_key.json 반영
+- `92eddfe` fix(영어): 학습 트리·목록을 모드별(kind)로 분리 — 그림책은 그림모드에만, 읽기책은 따라읽기에만
+- `59e0aef` fix(키): _cred_key.json 두 위치 병합 + base_url 별칭(_ollama_base_url)·키없는 자체 LLM 서버 허용
+- `fd89495` feat(키): data/secrets/_cred_key.json(LLM/Azure) 지원 + 예시·SETUP 안내
+- `80e7887` feat(영어): 모드별 자료 분리(kind=read/picture) + 그림 단계별 AI설명 캐시(재사용)
+- `d648605` feat(영어): 그림 모드 '단계'(1~5) 추가 + 'AI가 읽어주기' 명칭/브라우저 TTS 폴백
+- `10bd015` feat(영어): 단어장 모드(사전검색 저장·A/B/C 트리 기본접힘·단어학습 블라인드/재생)
+- `06a2bef` feat(영어): 단어장을 검색형 사전으로(LLM 한↔영 + dictionaryapi 영영), 설정에 LLM 엔진·키
+- `db03098` feat(영어): 학습 2모드(그림보고 말하기/따라 읽기)+오른쪽 트리뷰+속도조절 예시, 페이지 이미지
+- `3372e12` feat(영어): 영어 탭 학습/자료관리 서브탭 + 설정에 발음평가(Azure)·말하기 평가 게이트
+- `61d0f34` docs(영어): 영어 탭 학습/자료관리 서브탭 + 문법·발음 즉시 채점 + LLM설정은 설정화면으로 개정
+- `fd49bb6` chore: CodebyWork 내용을 저장소 루트로 승격, CodebyHermes 이력 제거(새 이력 시작)
