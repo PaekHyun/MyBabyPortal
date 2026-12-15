@@ -2,6 +2,15 @@
 import { API, $, api, esc, lightbox, patch, post, upload, _cfg } from "./core.js";
 
 const picN = () => Math.max(1, Number(_cfg.pic_level_count) || 5);   // 사용 단계 수(설정→영어)
+// 3단계 상태 점: 전부●(초록) / 일부◐(주황 반칸) / 없음○(회색) — CSS 드로잉(폰트 글리프 무관)
+const triDot = (n, label) => {
+  const N = picN();
+  const s = "display:inline-block;width:11px;height:11px;border-radius:50%;flex:none;vertical-align:-1px";
+  const t = `${label}: ${n >= N ? "모든 단계 있음" : n > 0 ? "일부 없음" : "없음"}`;
+  if (n >= N) return `<span title="${t}" style="${s};background:var(--ok)"></span>`;
+  if (n > 0) return `<span title="${t}" style="${s};border:1.5px solid var(--accent);background:linear-gradient(90deg,var(--accent) 50%,transparent 50%)"></span>`;
+  return `<span title="${t}" style="${s};border:1.5px solid var(--sub)"></span>`;
+};
 
 let ENMANKIND = "read";   // 자료관리: read(따라 읽기) / picture(그림 보고 말하기)
 let ENMTREE = {};          // 자료관리 트리 펼침(기본 접힘)
@@ -124,6 +133,7 @@ export async function enManage() {
           <button class="ghost" data-dbook="${bk.id}" style="padding:1px 4px;color:var(--warn)">✕</button></div>`);
         if (!bo) continue;
         const pgs = (await api(`/english/pages?book_id=${bk.id}`)).pages.slice().sort((x, y) => (x.page_no || 0) - (y.page_no || 0));
+        const picStat = isPic ? (((await api(`/english/pic-status?book_id=${bk.id}`).catch(() => ({}))) || {}).status || {}) : {};
         const badge = (ok, title) => `<span title="${title}: ${ok ? "있음" : "없음"}" style="font-size:12px;opacity:${ok ? 1 : 0.28}">${ok ? "●" : "○"}</span>`;
         for (const pg of pgs) {
           const on = selPage === pg.id;
@@ -131,14 +141,19 @@ export async function enManage() {
           const ko = (pg.translation || pg.text_ko || "").trim();
           const hasImg = !!(pg.image_path && pg.image_path.trim());
           const hasTts = !!(pg.audio_path && pg.audio_path.trim());
+          const pst = picStat[String(pg.id)] || { text: 0, audio: 0 };
+          const badges = isPic
+            ? `<span title="문장(단계 텍스트)">📝</span>${triDot(pst.text, `문장 ${pst.text}/${picN()} 단계`)}` +
+              `<span title="음성(mp3)">🔊</span>${triDot(pst.audio, `음성 ${pst.audio}/${picN()} 단계`)}`
+            : `<span title="그림">🖼</span>${badge(hasImg, "그림")}` +
+              `<span title="번역(한글)">🌐</span>${badge(!!ko, "번역")}` +
+              `<span title="말하기(mp3)">🔊</span>${badge(hasTts, "말하기")}`;
           rows.push(`<div style="margin-left:30px;display:flex;align-items:center;gap:6px;padding:2px 0;${on ? "background:var(--accent-soft);border-radius:6px" : ""}">
-            ${!isPic ? `<input type="checkbox" data-ssel="${pg.id}" style="width:auto;margin:0;padding:3px;flex:none" title="일괄 재처리 선택" ${ENMSEL[pg.id] ? "checked" : ""}>` : ""}
+            <input type="checkbox" data-ssel="${pg.id}" style="width:auto;margin:0;padding:3px;flex:none" title="일괄 처리 선택" ${ENMSEL[pg.id] ? "checked" : ""}>
             <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:34px;height:26px;object-fit:cover;border-radius:4px" onerror="this.style.visibility='hidden'">
             <button class="ghost" data-tsel="${pg.id}" style="padding:1px 4px;font-size:13px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(pg.orig_name || ("p" + (pg.page_no || "")))}">${esc(pg.orig_name || ("p" + (pg.page_no || "")))}</button>
             <span title="OCR/원문: ${esc(en.slice(0, 200))}" style="font-size:12px;color:${en ? "var(--muted,#888)" : "var(--warn)"};max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${en ? esc(en.slice(0, 46)) : "(OCR 없음)"}</span>
-            <span title="그림">🖼</span>${badge(hasImg, "그림")}
-            <span title="번역(한글)">🌐</span>${badge(!!ko, "번역")}
-            <span title="말하기(mp3)">🔊</span>${badge(hasTts, "말하기")}
+            ${badges}
             <button class="ghost" data-dpage="${pg.id}" style="padding:1px 4px;color:var(--warn)">✕</button></div>`);
           if (isPic && on) {
             const lv = (await api(`/english/pages/${pg.id}/levels`)).levels || [];
@@ -156,9 +171,14 @@ export async function enManage() {
       }
     }
     box.innerHTML = `<h3>🗂 시리즈 / 책 / 페이지</h3>${rows.join("") || "<div class='muted'>자료가 없습니다.</div>"}
-      ${isPic ? `<div class="row" style="margin-top:8px">
-        <button class="primary" id="enTreeAI" ${selPage ? "" : "disabled"}>🔊 AI로 읽어주기 (1~${picN()}단계)</button>
-        <span class="muted" id="enTreeMsg">${selPage ? `선택한 페이지의 1~${picN()}단계를 만들어 저장합니다.` : "아래에서 페이지를 먼저 선택하세요."}</span></div>`
+      ${isPic ? `<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
+        <label class="tag"><input type="checkbox" id="enSelAll" style="width:auto"> 전체선택</label>
+        <span class="muted" id="enSelCount"></span>
+        <button class="primary" id="enBatchPicAll">🔊 AI로 읽어주기 (통합)</button>
+        <button class="ghost" id="enBatchPicText">✍️ AI로 그림을 글자로 읽어주기</button>
+        <button class="ghost" id="enBatchPicTts">🔊 TTS 재처리</button></div>
+      <div class="muted" style="margin-top:6px">페이지를 체크하고 순차 처리합니다. <b>통합</b>=없는 단계의 글자+mp3 생성(있는 단계는 재사용), <b>글자</b>=AI 설명 글자만(mp3 없음), <b>TTS</b>=기존 글자로 mp3 재합성(글자 없는 단계는 건너뜀). 실패해도 기존 값은 유지됩니다.</div>
+      <div class="muted" id="enTreeMsg" style="margin-top:4px"></div>`
       : `<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
         <label class="tag"><input type="checkbox" id="enSelAll" style="width:auto"> 전체선택</label>
         <span class="muted" id="enSelCount"></span>
@@ -237,20 +257,36 @@ export async function enManage() {
     const bAll = box.querySelector("#enBatchAll"); if (bAll) bAll.onclick = () => runBatch("all", "전부 재처리(OCR·번역·TTS)", "&force=true");
     const bTr = box.querySelector("#enBatchTr"); if (bTr) bTr.onclick = () => runBatch("translate", "번역 재처리", "");
     const bTts = box.querySelector("#enBatchTts"); if (bTts) bTts.onclick = () => runBatch("tts", "TTS 재처리", "");
-    const aiBtn = box.querySelector("#enTreeAI");
-    if (aiBtn) aiBtn.onclick = async () => {
-      if (!selPage) return;
+    // ── 일괄 처리(그림 보고 말하기): 체크박스 선택 → 통합 / 글자만 / TTS ──
+    const runBatchPic = async (step, label) => {
+      const ids = Object.keys(ENMSEL).filter((k) => ENMSEL[k]).map(Number).sort((a, b) => a - b);
       const msg = box.querySelector("#enTreeMsg");
-      aiBtn.disabled = true;
-      msg.textContent = isPic ? `AI가 1~${picN()}단계를 만드는 중… (순차 처리)` : "OCR · 번역 · TTS 처리 중…";
-      try {
-        const url = isPic ? `/english/pages/${selPage}/describe-all` : `/english/pages/${selPage}/process?force=true`;
-        const r = await api(url, { method: "POST" });
-        msg.textContent = isPic ? `완료: ${r.done}/${picN()}단계 저장됨` : "완료: OCR·번역·TTS 처리됨";
-      } catch (e) { msg.textContent = "실패: " + (e.message || ""); }
-      aiBtn.disabled = false;
-      renderBookPages(); renderTree();
+      if (!ids.length) { if (msg) msg.textContent = "체크박스로 페이지를 먼저 선택하세요."; return; }
+      const btns = ["#enBatchPicAll", "#enBatchPicText", "#enBatchPicTts"].map((s2) => box.querySelector(s2));
+      btns.forEach((b) => b && (b.disabled = true));
+      let ok = 0, bad = 0, firstErr = "", nText = 0, nAudio = 0;
+      for (let i = 0; i < ids.length; i++) {
+        if (msg) msg.textContent = `${label} ${i + 1}/${ids.length} 처리 중…`;
+        try {
+          const r = await api(`/english/pages/${ids[i]}/describe-all?step=${step}`, { method: "POST" });
+          const progressed = step === "tts" ? (r && r.audio > 0) : (r && r.done > 0);
+          if (progressed) { ok++; nText += (r && r.done) || 0; nAudio += (r && r.audio) || 0; }
+          else {
+            bad++;
+            const lv = (r && r.levels) || [];
+            firstErr = firstErr || (lv.find((x) => x.reason && !x.text_en) || {}).reason || "진행 없음";
+          }
+        } catch (e) { bad++; firstErr = firstErr || String(e.message || e).slice(0, 80); }
+      }
+      const finalMsg = `완료: 페이지 성공 ${ok} · 실패 ${bad} — 글자 ${nText}단계 · mp3 ${nAudio}단계${firstErr ? " — " + firstErr : ""}`;
+      btns.forEach((b) => b && (b.disabled = false));
+      await renderBookPages(); await renderTree();
+      const m2 = box.querySelector("#enTreeMsg");
+      if (m2) m2.textContent = finalMsg;
     };
+    const bpAll = box.querySelector("#enBatchPicAll"); if (bpAll) bpAll.onclick = () => runBatchPic("all", "AI로 읽어주기(통합)");
+    const bpText = box.querySelector("#enBatchPicText"); if (bpText) bpText.onclick = () => runBatchPic("text", "그림을 글자로 읽어주기");
+    const bpTts = box.querySelector("#enBatchPicTts"); if (bpTts) bpTts.onclick = () => runBatchPic("tts", "TTS 재처리");
     if ($("#enEditTxt")) {
       const msg = () => box.querySelector("#enEditMsg");
       $("#enEditTxt").onclick = () => { const b = $("#enEdit"); b.style.display = b.style.display === "none" ? "block" : "none"; };

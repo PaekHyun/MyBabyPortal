@@ -225,8 +225,8 @@ def create_page(payload: dict):
     return {"id": pid}
 
 
-def _gen_level(page_id: int, level: int) -> dict | None:
-    """한 단계 생성·저장(캐시 재사용). 텍스트(text_en/ko) + **TTS mp3** 를 함께 저장."""
+def _gen_level(page_id: int, level: int, step: str = "all") -> dict | None:
+    """한 단계 생성·저장(캐시 재사용). step: all(텍스트+mp3) | text(텍스트만) | tts(기존 텍스트로 mp3 재합성)."""
     row = db.query_one("SELECT * FROM english_pages WHERE id=?", (page_id,))
     if not row:
         return None
@@ -234,6 +234,8 @@ def _gen_level(page_id: int, level: int) -> dict | None:
     if cached and cached["text_en"]:
         txt_en, txt_ko, audio = cached["text_en"], cached["text_ko"], cached["audio_path"]
         cached_flag = True
+    elif step == "tts":
+        return {"level": level, "ok": False, "reason": "단계 텍스트 없음 — '글자로 읽어주기' 먼저 실행"}
     else:
         img_abs = None
         if row["image_path"]:
@@ -251,8 +253,8 @@ def _gen_level(page_id: int, level: int) -> dict | None:
                       "text_ko=excluded.text_ko",
                       (page_id, level, txt_en, txt_ko, utils.now_iso()))
             c.execute("UPDATE english_pages SET text_en=?, text_ko=? WHERE id=?", (txt_en, txt_ko, page_id))
-    # ── 단계별 TTS mp3 생성(아직 없으면) — 따라읽기와 동일 기준속도(en_tts_rate) ──
-    if txt_en and not audio:
+    # ── 단계별 TTS mp3 생성 — 따라읽기와 동일 기준속도(en_tts_rate). tts step: 기존 mp3 있어도 재합성 ──
+    if step != "text" and txt_en and (step == "tts" or not audio):
         bk = db.query_one("SELECT series_id, kind FROM english_books WHERE id=?", (row["book_id"],))
         sid = (bk["series_id"] if bk else 0) or 0
         meta = utils.save_upload("english", f"p{page_id}_L{level}.mp3", b"",
@@ -266,22 +268,23 @@ def _gen_level(page_id: int, level: int) -> dict | None:
     return {"level": level, "text_en": txt_en, "text_ko": txt_ko, "audio": bool(audio), "cached": cached_flag}
 
 
-def _gen_levels(page_id: int, levels=None) -> list:
+def _gen_levels(page_id: int, levels=None, step: str = "all") -> list:
     """단계별 생성. levels=None → 설정된 사용 단계 수만큼(설정→영어→그림 단계 프롬프트)."""
     if levels is None:
         levels = range(1, settings.pic_level_count() + 1)
-    return [x for x in (_gen_level(page_id, lv) for lv in levels) if x]
+    return [x for x in (_gen_level(page_id, lv, step) for lv in levels) if x]
 
 
 @router.post("/pages/{pid}/describe-all")
-def describe_all(pid: int):
-    """AI로 읽어주기: 한 페이지의 단계 텍스트 + TTS mp3를 한 번에 생성·저장(사용 단계 수만큼)."""
+def describe_all(pid: int, step: str = "all"):
+    """AI로 읽어주기: step=all(통합 텍스트+mp3) | text(글자만) | tts(기존 텍스트로 mp3 재합성)."""
     if not db.query_one("SELECT id FROM english_pages WHERE id=?", (pid,)):
         raise HTTPException(404, "page not found")
-    out = _gen_levels(pid)
+    step = step if step in ("all", "text", "tts") else "all"
+    out = _gen_levels(pid, step=step)
     ok = sum(1 for x in out if x.get("text_en"))
     aud = sum(1 for x in out if x.get("audio"))
-    return {"ok": True, "levels": out, "done": ok, "audio": aud}
+    return {"ok": True, "step": step, "levels": out, "done": ok, "audio": aud}
 
 
 def _tts_voice_name() -> str:
@@ -389,6 +392,18 @@ def list_levels(pid: int):
          "has_audio": bool(r["audio_path"] and str(r["audio_path"]).strip())}
         for r in rows
     ]}
+
+
+@router.get("/pic-status")
+def pic_status(book_id: int):
+    """그림 트리 상태 배지: 페이지별 텍스트/mp3 보유 단계 수(●◐○ 3단계 표시용)."""
+    rows = db.query(
+        "SELECT c.page_id AS page_id, "
+        "SUM(CASE WHEN c.text_en IS NOT NULL AND TRIM(c.text_en) <> '' THEN 1 ELSE 0 END) AS n_text, "
+        "SUM(CASE WHEN c.audio_path IS NOT NULL AND TRIM(c.audio_path) <> '' THEN 1 ELSE 0 END) AS n_audio "
+        "FROM english_phrase_cache c JOIN english_pages p ON p.id = c.page_id "
+        "WHERE p.book_id = ? GROUP BY c.page_id", (book_id,))
+    return {"status": {str(r["page_id"]): {"text": r["n_text"] or 0, "audio": r["n_audio"] or 0} for r in rows}}
 
 
 @router.get("/pages/{pid}/audio-level/{level}")
