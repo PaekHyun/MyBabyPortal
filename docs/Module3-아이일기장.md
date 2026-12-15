@@ -351,3 +351,8 @@ app/modules/diary_kid/
 ### 18.3 DB
 - `diary_kid_entries`: `cover_media_id`, `calendar_event_id`, `mirror_dirty`
 - `diary_kid_media`: `group_id`(원본+크롭+썸네일 묶음)
+
+### 18.4 설정 연동 (설정→아이 일기 탭)
+- **원근 보정 기본값**(`kid_crop_default`, 기본 꺼짐): 일기 수정 창의 "원근 보정" 체크박스 기본 상태
+- **아이 이름**(`kid_name`): 향후 기능(AI 대화 가이드 등)에서 사용
+- **구글 캘린더 이모지**(`kid_calendar_emoji`, 기본 🖍): 구글 종일 일정 제목 접두(`_kid_summary`). 제목 복원(`_kid_title_from_summary`)은 설정 이모지 + 구형 🖍 접두사 모두 호환

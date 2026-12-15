@@ -17,6 +17,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from .. import config, db, gcal, utils
+from . import settings
 
 router = APIRouter(prefix="/api/v1/diary-kid", tags=["diary-kid"])
 
@@ -87,12 +88,15 @@ def _kid_calendar_id() -> str | None:
 
 
 def _kid_summary(e: dict) -> str:
-    return "🖍 " + (e.get("title") or "아이 일기")
+    return settings.kid_calendar_emoji() + " " + (e.get("title") or "아이 일기")
 
 
 def _kid_title_from_summary(summary: str) -> str:
     s = (summary or "").strip()
-    if s.startswith("🖍"):
+    prefix = settings.kid_calendar_emoji()
+    if prefix and s.startswith(prefix):
+        s = s[len(prefix):].strip()
+    elif s.startswith("🖍"):   # 이모지를 바꾼 경우 구형 접두사 호환
         s = s[1:].strip()
     return s
 

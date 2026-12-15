@@ -1,5 +1,5 @@
 // ── 모듈 3: 아이 일기 ───────────────────────────
-import { API, $, el, esc, lightbox, pad2, patch, post, today, view } from "./core.js";
+import { API, $, _cfg, el, esc, lightbox, pad2, patch, post, today, view } from "./core.js";
 import { api } from "./core.js";
 import { buildCells, calBar, navMonth, weekHeader } from "./calgrid.js";
 import { recordDialog, uploadVoice } from "./recorder.js";
@@ -22,6 +22,7 @@ function kidPhotoGroups(media, coverId) {
 
 let KIDCAL = { y: new Date().getFullYear(), m: new Date().getMonth() };
 export async function viewKid() {
+  await api("/settings").then((s) => Object.assign(_cfg, s)).catch(() => {});   // 최근 저장된 옵션 반영
   const v = view();
   const y = KIDCAL.y, m = KIDCAL.m, sel = KIDCAL.sel || today();
   const from = `${y}-${pad2(m + 1)}-01`, to = `${y}-${pad2(m + 1)}-${pad2(new Date(y, m + 1, 0).getDate())}`;
@@ -93,7 +94,7 @@ async function openKid(id, draftDate) {
     <div class="imggrid" style="margin-top:10px">${groupHtml}</div>
     <div class="row" style="margin-top:8px">
       <input type="file" accept="image/*" multiple id="kidImgs" style="flex:1" />
-      <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="kidCrop" style="width:auto"> 원근 보정</label>
+      <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="kidCrop" style="width:auto" ${_cfg.kid_crop_default ? "checked" : ""}> 원근 보정</label>
     </div>
     <textarea id="kidNote" placeholder="메모" style="margin-top:8px">${esc(e.note || "")}</textarea>
     <div class="row" style="margin-top:10px">

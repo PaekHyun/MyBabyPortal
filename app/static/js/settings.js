@@ -74,6 +74,24 @@ export async function viewSettings() {
       await _putSettings({ sync_minutes: parseInt($("#setSync").value, 10) });
       $("#setMsg").textContent = "저장했습니다.";
     };
+  } else if (_setTab === "kid") {
+    body.innerHTML = `<div class="card"><h3>아이 일기장 · 옵션</h3>
+      <label class="tag" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="setKidCrop" style="width:auto" ${st.kid_crop_default ? "checked" : ""}> 원근 보정 기본 켜짐</label>
+      <div class="muted">일기 수정 창의 "원근 보정" 체크박스 기본 상태입니다. 켜면 사진 업로드 때 자동으로 원근 보정 크롭을 시도합니다.</div>
+      <div class="row" style="margin-top:14px"><span class="muted" style="width:130px">아이 이름</span>
+        <input id="setKidName" class="grow" placeholder="예: 시연" value="${esc(st.kid_name || "")}" maxlength="30" /></div>
+      <div class="muted">저장해 두면 향후 기능(AI 대화 가이드 등)에 사용합니다.</div>
+      <div class="row" style="margin-top:14px"><span class="muted" style="width:130px">구글 캘린더 이모지</span>
+        <input id="setKidEmoji" style="width:90px" value="${esc(st.kid_calendar_emoji || "🖍")}" maxlength="8" /></div>
+      <div class="muted">아이 일기가 구글 캘린더 종일 일정으로 등록될 때 제목 앞에 붙는 이모지입니다(기본 🖍).</div>
+      <div class="row" style="margin-top:12px"><button class="primary" id="setSave">💾 설정 저장</button></div>
+      <div id="setMsg" class="muted" style="margin-top:8px"></div></div>`;
+    $("#setSave").onclick = async () => {
+      await _putSettings({ kid_crop_default: $("#setKidCrop").checked,
+        kid_name: $("#setKidName").value.trim(),
+        kid_calendar_emoji: $("#setKidEmoji").value.trim() || "🖍" });
+      $("#setMsg").textContent = "저장했습니다.";
+    };
   } else if (_setTab === "board") {
     const authors = (st.board_authors && st.board_authors.length) ? st.board_authors : ["엄마", "아빠", "시연"];
     body.innerHTML = `<div class="card"><h3>게시판 · 글쓴이 이름</h3>

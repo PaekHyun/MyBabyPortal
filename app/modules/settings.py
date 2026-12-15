@@ -217,6 +217,21 @@ def en_wrap_pages() -> bool:
     return (_get("en_wrap_pages") or "0") == "1"
 
 
+def kid_crop_default() -> bool:
+    """아이 일기 작성 창의 '원근 보정' 체크박스 기본 상태 — 기본 0(꺼짐)."""
+    return (_get("kid_crop_default") or "0") == "1"
+
+
+def kid_calendar_emoji() -> str:
+    """아이 일기를 구글 캘린더 종일 일정으로 등록할 때 제목 접두 이모지 — 기본 🖍."""
+    return (_get("kid_calendar_emoji") or "").strip() or "🖍"
+
+
+def kid_name() -> str:
+    """아이 이름 — 향후 기능(AI 대화 가이드 등)에서 사용. 설정→아이 일기에서 저장."""
+    return (_get("kid_name") or "").strip()
+
+
 def _llm_scope_view(scope: str) -> dict:
     """용도별(read/picture) 1·2·3순위 LLM 표시용 (GET /settings)."""
     from .. import llm
@@ -240,6 +255,9 @@ def get_settings():
             "en_ko_font_size": en_ko_font_size(),
             "en_tts_voice": en_tts_voice(), "en_tts_rate": en_tts_rate(),
             "en_wrap_pages": en_wrap_pages(),
+            "kid_crop_default": kid_crop_default(),
+            "kid_calendar_emoji": kid_calendar_emoji(),
+            "kid_name": kid_name(),
             "english_pron_engine": english_pron_engine(),
             "azure_speech_region": azure_region(),
             "azure_key_set": bool(_azure_key()),
@@ -307,6 +325,19 @@ def update_settings(payload: dict):
     if "en_wrap_pages" in payload:
         _set("en_wrap_pages", "1" if payload["en_wrap_pages"] in (True, "1", 1, "true") else "0")
         changed["en_wrap_pages"] = en_wrap_pages()
+
+    if "kid_crop_default" in payload:
+        _set("kid_crop_default", "1" if payload["kid_crop_default"] in (True, "1", 1, "true") else "0")
+        changed["kid_crop_default"] = kid_crop_default()
+
+    if "kid_calendar_emoji" in payload:
+        em = str(payload["kid_calendar_emoji"] or "").strip()[:8] or "🖍"
+        _set("kid_calendar_emoji", em)
+        changed["kid_calendar_emoji"] = em
+
+    if "kid_name" in payload:
+        _set("kid_name", str(payload["kid_name"] or "").strip()[:30])
+        changed["kid_name"] = kid_name()
     # 영어 — LLM(사전·번역) 엔진·키
     if "en_tts_voice" in payload:
         v = str(payload["en_tts_voice"] or "female").lower()
