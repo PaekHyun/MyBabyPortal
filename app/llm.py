@@ -16,6 +16,10 @@ from . import db
 
 _KOR = re.compile(r"[가-힣]")
 
+# LLM 호출 타임아웃(초) — 로컬 LLM(ollama 등) 추론이 느려도 각 단계가 60초 정도는 확보하도록
+LLM_TEXT_TIMEOUT = 60     # 텍스트 호출(번역·설명 등)
+LLM_VISION_TIMEOUT = 60   # 비전 호출(이미지 포함)
+
 
 def _get(key: str, default: str | None = None) -> str | None:
     row = db.query_one("SELECT value FROM settings WHERE key=?", (key,))
@@ -146,7 +150,7 @@ def _call_engine(c: dict, system: str, user: str, image_path: str | None = None)
     eng = c["engine"]
     model = c["model"]
     uri = _data_uri(image_path) if image_path else None
-    with httpx.Client(timeout=60 if uri else 25) as cli:
+    with httpx.Client(timeout=LLM_VISION_TIMEOUT if uri else LLM_TEXT_TIMEOUT) as cli:
         if eng == "groq":
             base = "https://api.groq.com/openai/v1"
             model = model or "llama-3.3-70b-versatile"

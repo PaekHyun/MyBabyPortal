@@ -351,7 +351,7 @@ AZURE_SPEECH_REGION=koreacentral
 
 ### 15.6 OCR (따라 읽기 업로드 → 번역)
 - 업로드 시 **OCR → 번역 → TTS 자동**(`☑`, 기본 켜짐) + 장별 **진행 상태** 표시. 트리에서 수동 재처리: **체크박스 복수 선택** → 전부/번역/TTS 재처리(`?step=`).
-- **처리 중 서버 안 멈춤**: 업로드 파이프라인(OCR·LLM·TTS)은 `asyncio.to_thread`로 **별도 스레드** 실행 — 처리 중에도 다른 요청 정상 응답. **edge-tts 합성 60초 타임아웃**(`_TTS_TIMEOUT`, 초과·실패 → 브라우저 TTS 폴백). 콘솔 단계 로그: `[proc] 페이지 N 처리 시작` → `pN OCR 중… / 번역 중… / TTS 합성 중…` + `[ocr]`/`[tts]` — **마지막 줄이 멈춘 단계**. 프론트 진행 상태에 **경과 시간** 표시(`… (45초 경과)`). 첫 업로드의 OCR은 모델 로딩(최초 실행 시 다운로드)으로 수 분 가능(UI 힌트 안내).
+- **처리 중 서버 안 멈춤**: 업로드 파이프라인(OCR·LLM·TTS)은 `asyncio.to_thread`로 **별도 스레드** 실행 — 처리 중에도 다른 요청 정상 응답. **단계별 ~60초 타임아웃** — LLM 번역·비전(`LLM_TEXT_TIMEOUT`/`LLM_VISION_TIMEOUT`, 로컬 LLM 느린 추론 고려 여유), edge-tts 합성(`_TTS_TIMEOUT`, 초과 → 브라우저 TTS 폴백); **OCR은 별도 타임아웃 없음**(최초 모델 다운로드 수 분). 콘솔 단계 로그: `[proc] 페이지 N 처리 시작` → `pN OCR 중… / 번역 중… / TTS 합성 중…` + `[ocr]`/`[tts]` — **마지막 줄이 멈춘 단계**. 프론트 진행 상태에 **경과 시간** 표시(`… (45초 경과)`). 첫 업로드의 OCR은 모델 로딩(최초 실행 시 다운로드)으로 수 분 가능(UI 힌트 안내).
 - **`app/ocr.py`** = **PaddleOCR 전용**(GPU/CPU 설치 시 택1). 한글/비ASCII 경로 대응(PIL 배열), **GPU 미지원 시 자동 CPU 폴백**(`PORTAL_OCR_DEVICE`), **엔진 1회 로드(캐시)**.
 - **모델 동봉/오프라인**: `python download_models.py` → `models/` → 시작 시 `.paddlex` 캐시로 복사. 로그 억제.
 - **RTX 50(sm_120)=cu129** 필수(README/SETUP/requirements-ocr-gpu 참고).
