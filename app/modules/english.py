@@ -5,6 +5,7 @@ OCR/TTS/STT/LLM 실제 연동은 후속 단계(여기서는 저장/조회 골격
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 
@@ -157,17 +158,20 @@ def rename_series(sid: int, payload: dict):
     return {"ok": True}
 
 
+_TTS_TIMEOUT = 60   # edge-tts 네트워크 합성 제한(초) — 초과 시 TimeoutError → False(프론트 브라우저 TTS 폴백)
+
+
 def _tts_edge_sync(text: str, out_path: str, voice: str = "en-US-AriaNeural", rate: str = "+0%") -> bool:
-    """서버 TTS(edge-tts, mp3). 미설치/실패 시 False → 프론트가 브라우저 TTS 로 대체.
+    """서버 TTS(edge-tts, mp3). 미설치/실패/타임아웃 시 False → 프론트가 브라우저 TTS 로 대체.
 
     주의: async 엔드포인트(업로드)에서 호출되면 이미 이벤트 루프가 돌고 있어
     asyncio.run() 이 실패한다. 그 경우 별도 스레드의 새 루프에서 실행한다.
+    네트워크가 멈춰도 _TTS_TIMEOUT(초) 후 포기한다(무한 대기 방지).
     """
     t = (text or "").strip()
     if not t:
         return False
     try:
-        import asyncio
         import edge_tts
     except Exception as e:  # noqa: BLE001
         print(f"[tts] edge-tts 없음: {type(e).__name__}: {e} — pip install edge-tts")
@@ -181,11 +185,18 @@ def _tts_edge_sync(text: str, out_path: str, voice: str = "en-US-AriaNeural", ra
             asyncio.get_running_loop()                   # 실행 중 루프가 있으면(async 엔드포인트)
             import concurrent.futures
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
-                ex.submit(lambda: asyncio.run(_run())).result()
+                ex.submit(lambda: asyncio.run(asyncio.wait_for(_run(), timeout=_TTS_TIMEOUT))).result()
         except RuntimeError:
-            asyncio.run(_run())                          # 루프 없음(일반 스레드)
+            asyncio.run(asyncio.wait_for(_run(), timeout=_TTS_TIMEOUT))   # 루프 없음(일반 스레드)
         size = os.path.getsize(out_path)
         return size > 1000
+    except asyncio.TimeoutError:
+        print(f"[tts] 합성 타임아웃({_TTS_TIMEOUT}s) — 네트워크 상태 확인: {out_path}")
+        try:
+            os.remove(out_path)
+        except OSError:
+            pass
+        return False
     except Exception as e:  # noqa: BLE001
         print(f"[tts] 합성 실패: {type(e).__name__}: {e}")
         try:
@@ -226,8 +237,9 @@ async def upload_book_images(book_id: int, files: list[UploadFile] = File(...), 
                 "VALUES (?,?,?,?,?,?)",
                 (book_id, n, utils.safe_name(fname), meta["rel_path"], kind, utils.now_iso()))
             saved.append({"id": cur.lastrowid, "page_no": n, "orig_name": utils.safe_name(fname)})
+    # 무거운 처리(OCR·LLM·TTS)는 별도 스레드에서 실행 — 이벤트 루프가 비어 있어 서버 전체가 멈추지 않는다
     for s in saved:
-        s.update(_process_page(s["id"], kind=kind, describe=describe))
+        s.update(await asyncio.to_thread(_process_page, int(s["id"]), kind, describe))
     return {"ok": True, "added": len(saved), "pages": saved, "described": bool(describe), "kind": kind}
 
 
@@ -385,6 +397,7 @@ def _process_page(pid: int, kind: str = "read", describe: bool = False, force: b
     if not row:
         return {"id": pid, "ok": False}
     out: dict = {"id": pid}
+    print(f"[proc] 페이지 {pid} 처리 시작 (kind={kind}, step={step})")
     if step == "ocr" and kind != "read":
         return {"id": pid, "ok": False, "reason": "OCR 재처리는 따라 읽기 페이지 전용입니다"}
     if kind == "read":
@@ -422,6 +435,7 @@ def _process_page(pid: int, kind: str = "read", describe: bool = False, force: b
         img = row["image_path"]
         en = "" if force else (row["ocr_text"] or "")
         if img and not en:
+            print(f"[proc] p{pid} OCR 중…")
             try:
                 en = ocr.ocr_image(str(utils.abs_path(img))) or ""
             except Exception as e:  # noqa: BLE001
@@ -431,6 +445,7 @@ def _process_page(pid: int, kind: str = "read", describe: bool = False, force: b
         en = en or (row["ocr_text"] or "")
         ko = "" if force else (row["translation"] or "")
         if not ko and en:
+            print(f"[proc] p{pid} 번역 중…")
             ko = llm.translate_en_to_ko(en, prompt=settings.read_trans_prompt())
         if force and not ko:
             ko = row["translation"] or ""   # 번역 실패 시 기존 번역 유지(지우지 않음)
@@ -438,6 +453,7 @@ def _process_page(pid: int, kind: str = "read", describe: bool = False, force: b
             c.execute("UPDATE english_pages SET ocr_text=?, text_en=?, translation=? WHERE id=?", (en, en, ko, pid))
         out.update({"ocr_text": en, "translation": ko})
         if en and (force or not row["audio_path"]):
+            print(f"[proc] p{pid} TTS 합성 중…")
             out["audio"] = _regen_tts(row, en)
         out["ok"] = bool(en)
         if not en:

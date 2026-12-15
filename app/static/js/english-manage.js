@@ -97,7 +97,7 @@ export async function enManage() {
         <input type="file" id="enPFiles" accept="image/*" multiple>
         <button class="primary" id="enPAdd">${isPic ? "+ 그림 추가" : "+ 페이지(그림) 추가"}</button>
         ${isPic ? `<label class="tag"><input type="checkbox" id="enPDesc" style="width:auto" checked> AI로 단계별 미리 읽어주기</label>` : `<label class="tag"><input type="checkbox" id="enPOcr" style="width:auto" checked> OCR → 번역 → TTS 자동</label>`}</div>
-      <div class="muted" style="margin-top:4px">여러 장 선택 시 <b>파일명 순서</b>대로 추가됩니다.${isPic ? ` 체크하면 업로드 직후 <b>1~${picN()}단계 AI 설명</b>을 만들어 저장합니다.` : " 체크하면 업로드 직후 <b>OCR(영어 추출) → 번역 → TTS</b>를 자동 실행합니다."}</div>
+      <div class="muted" style="margin-top:4px">여러 장 선택 시 <b>파일명 순서</b>대로 추가됩니다.${isPic ? ` 체크하면 업로드 직후 <b>1~${picN()}단계 AI 설명</b>을 만들어 저장합니다.` : " 체크하면 업로드 직후 <b>OCR(영어 추출) → 번역 → TTS</b>를 자동 실행합니다."}<br>첫 업로드의 OCR은 모델 로딩(최초 실행 시 다운로드)으로 수 분 걸릴 수 있어요. 처리 중에도 서버는 다른 요청에 정상 응답하며, 진행 상태에 경과 시간이 표시됩니다. 오래 걸리면 서버 콘솔의 <b>[proc]/[ocr]/[tts]</b> 로그로 단계를 확인하세요.</div>
       <div id="enPStatus" class="muted" style="margin-top:4px"></div>
       <div style="margin-top:8px">${pgs.map((pg) => `<div class="row" style="align-items:center;padding:2px 0">
         <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:44px;height:44px;object-fit:cover;border-radius:6px" onerror="this.style.visibility='hidden'">
@@ -112,9 +112,13 @@ export async function enManage() {
       const st2 = $("#enPStatus");
       const total = f.length;
       for (let i = 0; i < total; i++) {
-        st2.textContent = `업로드 ${i + 1}/${total} · ${f[i].name}` +
+        const base = `업로드 ${i + 1}/${total} · ${f[i].name}` +
           ((isPic && desc) ? " — AI 단계 생성 중…" : (useOcr ? " — OCR · 번역 · TTS 중…" : "…"));
-        await upload(`/english/books/${bid}/images?describe=${desc ? "true" : "false"}`, [f[i]]);
+        const t0 = Date.now();
+        st2.textContent = base;
+        const tick = setInterval(() => { st2.textContent = base + ` (${Math.round((Date.now() - t0) / 1000)}초 경과)`; }, 1000);
+        try { await upload(`/english/books/${bid}/images?describe=${desc ? "true" : "false"}`, [f[i]]); }
+        finally { clearInterval(tick); }
       }
       st2.textContent = `완료 (${total}장)`;
       renderBookPages(bid); renderTree();
