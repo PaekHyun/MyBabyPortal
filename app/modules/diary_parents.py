@@ -11,6 +11,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from .. import db, gcal, utils
+from . import settings
 
 router = APIRouter(prefix="/api/v1/diary-parents", tags=["diary-parents"])
 
@@ -27,6 +28,15 @@ def _parent_calendar_id(author: str) -> str | None:
     if isinstance(cid, list):
         cid = cid[0] if cid else None
     return cid or None
+
+
+def _parent_emoji(author: str | None) -> str:
+    """작성자별 구글 일정 제목 이모지: 엄마→parent_emoji_mom, 아빠→parent_emoji_dad, 기타→📔."""
+    if (author or "").startswith("엄"):
+        return settings.parent_emoji_mom()
+    if (author or "").startswith("아"):
+        return settings.parent_emoji_dad()
+    return "📔"
 
 
 # 항목별 미러 직렬화 락 — 동시 저장(사진추가/녹음 등) 시 중복 생성 방지
@@ -56,7 +66,7 @@ def _mirror_parent(eid: int) -> dict:
         cal_id = _parent_calendar_id(e.get("author"))
         if not cal_id:
             return {"status": "noconfig"}
-        summary = "📔 " + (e.get("author") or "") + (": " + e["title"] if e.get("title") else "")
+        summary = _parent_summary(e)
         body = gcal.build_event_body(summary, e.get("body") or "", None, e.get("diary_date"), None, True)
         try:
             if e.get("calendar_event_id"):
@@ -180,17 +190,20 @@ def update_entry(eid: int, payload: dict):
 
 
 def _parent_summary(e: dict) -> str:
-    return "📔 " + (e.get("author") or "") + (": " + e["title"] if e.get("title") else "")
+    return _parent_emoji(e.get("author")) + " " + (e.get("author") or "") + (": " + e["title"] if e.get("title") else "")
 
 
 def _parse_parent_summary(summary: str) -> tuple:
-    """'📔 엄마: 제목' → (author, title). 해석 실패 시 (None, None)."""
+    """'📔 엄마: 제목'(접두 이모지는 설정과 무관) → (author, title). 해석 실패 시 (None, None).
+
+    작성자명은 동기화하지 않으므로(정체성 보호), 이모지 접두사를 걷고 ':' 뒤 제목을 추출한다.
+    """
     s = (summary or "").strip()
-    if s.startswith("📔"):
-        s = s[1:].strip()
     if ":" in s:
-        author, title = s.split(":", 1)
-        return author.strip(), title.strip()
+        head, title = s.split(":", 1)
+        parts = head.split(" ", 1)   # "이모지 작성자"
+        author = parts[1].strip() if len(parts) > 1 and len(parts[0]) <= 8 else head.strip()
+        return author, title.strip()
     return (None, None)
 
 

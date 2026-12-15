@@ -6,6 +6,18 @@ const SET_MODULES = [
   ["general", "일반"], ["calendar", "캘린더"], ["kid", "아이 일기"], ["parents", "부모 일기"],
   ["progress", "진도"], ["english", "영어"], ["board", "게시판"], ["notes", "노트"],
 ];
+// 이모지 모음 — 클릭하면 아래 입력창에 넣어요(입력창에서는 복사·붙여넣기도 가능)
+const EMOJI_PALETTE = ("👨 👩 🧑 👶 👦 👧 🧒 👪 🤱 👴 👵 🦸 🧚 🎀 🐶 🐱 🐰 🦊 🐻 🐼 🐨 🦁 🐷 🐮 🐸 🐵 " +
+  "🦋 🐝 🐢 🦄 🐳 🐬 🐥 🦉 🌸 🌻 🌷 🌹 🍀 🌈 ⭐ 🌟 ☀️ 🌙 ❄️ 🍎 🍓 🍉 🍰 🍪 🎈 🎁 🧸 ⚽ 🚗 ✈️ 🚀 🏠 " +
+  "🎨 ✏️ 📝 📚 🎵 ❤️ 🧡 💛 💙 💜 🖍 📔 📖").split(" ");
+const emojiPickerHtml = (inputId) =>
+  `<div style="display:flex;flex-wrap:wrap;gap:2px;margin-top:6px">` +
+  EMOJI_PALETTE.map((e) => `<button class="ghost" data-emo="${e}" data-emo-target="${inputId}" title="클릭하면 입력창에 넣어요" style="padding:1px 5px;font-size:15px">${e}</button>`).join("") + `</div>`;
+const bindEmojiPickers = () => {
+  document.querySelectorAll("[data-emo]").forEach((b) => {
+    b.onclick = () => { const t = document.getElementById(b.dataset.emoTarget); if (t) { t.value = b.dataset.emo; t.focus(); } };
+  });
+};
 async function _putSettings(obj) {
   return api("/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
 }
@@ -83,9 +95,11 @@ export async function viewSettings() {
       <div class="muted">저장해 두면 향후 기능(AI 대화 가이드 등)에 사용합니다.</div>
       <div class="row" style="margin-top:14px"><span class="muted" style="width:130px">구글 캘린더 이모지</span>
         <input id="setKidEmoji" style="width:90px" value="${esc(st.kid_calendar_emoji || "🖍")}" maxlength="8" /></div>
-      <div class="muted">아이 일기가 구글 캘린더 종일 일정으로 등록될 때 제목 앞에 붙는 이모지입니다(기본 🖍).</div>
+      ${emojiPickerHtml("setKidEmoji")}
+      <div class="muted">아이 일기가 구글 캘린더 종일 일정으로 등록될 때 제목 앞에 붙는 이모지입니다(기본 🖍). 아래 이모지를 클릭하면 입력창에 넣어요.</div>
       <div class="row" style="margin-top:12px"><button class="primary" id="setSave">💾 설정 저장</button></div>
       <div id="setMsg" class="muted" style="margin-top:8px"></div></div>`;
+    bindEmojiPickers();
     $("#setSave").onclick = async () => {
       await _putSettings({ kid_crop_default: $("#setKidCrop").checked,
         kid_name: $("#setKidName").value.trim(),
@@ -117,12 +131,23 @@ export async function viewSettings() {
       $("#setMsg").textContent = "저장했습니다.";
     };
   } else if (_setTab === "parents") {
-    body.innerHTML = `<div class="card"><h3>부모 일기 · 본문 줄간격</h3>
-      <div class="row"><input type="number" id="setPaLh" min="1" max="3" step="0.1" style="width:90px" value="${lhOf(st.pa_line_height)}" /><span class="muted">(1.0~3.0, 기본 1.6)</span></div>
-      <div id="setMsg" class="muted" style="margin-top:8px"></div>
-      <div class="row" style="margin-top:10px"><button class="primary" id="setSave">💾 설정 저장</button></div></div>`;
+    body.innerHTML = `<div class="card"><h3>부모 일기 · 옵션</h3>
+      <div class="row" style="margin-top:8px"><span class="muted" style="width:130px">본문 줄간격</span>
+        <input type="number" id="setPaLh" min="1" max="3" step="0.1" style="width:90px" value="${lhOf(st.pa_line_height)}" /><span class="muted">(1.0~3.0, 기본 1.6)</span></div>
+      <div class="row" style="margin-top:14px"><span class="muted" style="width:130px">엄마 구글 이모지</span>
+        <input id="setPaEmojiMom" style="width:90px" value="${esc(st.parent_emoji_mom || "👩")}" maxlength="8" /></div>
+      ${emojiPickerHtml("setPaEmojiMom")}
+      <div class="row" style="margin-top:10px"><span class="muted" style="width:130px">아빠 구글 이모지</span>
+        <input id="setPaEmojiDad" style="width:90px" value="${esc(st.parent_emoji_dad || "👨")}" maxlength="8" /></div>
+      ${emojiPickerHtml("setPaEmojiDad")}
+      <div class="muted" style="margin-top:8px">부모 일기가 구글 캘린더 종일 일정으로 등록될 때 제목 앞에 붙는 이모지입니다 — 엄마 작성 일기는 엄마 이모지, 아빠 작성 일기는 아빠 이모지(그 외 작성자 📔). 아래 이모지를 클릭하면 입력창에 넣어요.</div>
+      <div class="row" style="margin-top:12px"><button class="primary" id="setSave">💾 설정 저장</button></div>
+      <div id="setMsg" class="muted" style="margin-top:8px"></div></div>`;
+    bindEmojiPickers();
     $("#setSave").onclick = async () => {
-      await _putSettings({ pa_line_height: parseFloat($("#setPaLh").value) });
+      await _putSettings({ pa_line_height: parseFloat($("#setPaLh").value),
+        parent_emoji_mom: $("#setPaEmojiMom").value.trim() || "👩",
+        parent_emoji_dad: $("#setPaEmojiDad").value.trim() || "👨" });
       $("#setMsg").textContent = "저장했습니다.";
     };
   } else if (_setTab === "english") {

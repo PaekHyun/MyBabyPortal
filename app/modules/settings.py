@@ -232,6 +232,16 @@ def kid_name() -> str:
     return (_get("kid_name") or "").strip()
 
 
+def parent_emoji_mom() -> str:
+    """엄마 작성 부모 일기의 구글 캘린더 일정 제목 이모지 — 기본 👩."""
+    return (_get("parent_emoji_mom") or "").strip() or "👩"
+
+
+def parent_emoji_dad() -> str:
+    """아빠 작성 부모 일기의 구글 캘린더 일정 제목 이모지 — 기본 👨."""
+    return (_get("parent_emoji_dad") or "").strip() or "👨"
+
+
 def _llm_scope_view(scope: str) -> dict:
     """용도별(read/picture) 1·2·3순위 LLM 표시용 (GET /settings)."""
     from .. import llm
@@ -258,6 +268,8 @@ def get_settings():
             "kid_crop_default": kid_crop_default(),
             "kid_calendar_emoji": kid_calendar_emoji(),
             "kid_name": kid_name(),
+            "parent_emoji_mom": parent_emoji_mom(),
+            "parent_emoji_dad": parent_emoji_dad(),
             "english_pron_engine": english_pron_engine(),
             "azure_speech_region": azure_region(),
             "azure_key_set": bool(_azure_key()),
@@ -338,6 +350,16 @@ def update_settings(payload: dict):
     if "kid_name" in payload:
         _set("kid_name", str(payload["kid_name"] or "").strip()[:30])
         changed["kid_name"] = kid_name()
+
+    if "parent_emoji_mom" in payload:
+        em = str(payload["parent_emoji_mom"] or "").strip()[:8] or "👩"
+        _set("parent_emoji_mom", em)
+        changed["parent_emoji_mom"] = em
+
+    if "parent_emoji_dad" in payload:
+        em = str(payload["parent_emoji_dad"] or "").strip()[:8] or "👨"
+        _set("parent_emoji_dad", em)
+        changed["parent_emoji_dad"] = em
     # 영어 — LLM(사전·번역) 엔진·키
     if "en_tts_voice" in payload:
         v = str(payload["en_tts_voice"] or "female").lower()
