@@ -242,7 +242,7 @@ def _gen_level(page_id: int, level: int, step: str = "all", force: bool = False)
         if cached["text_ko"] and not force:
             return {"level": level, "text_en": txt_en, "text_ko": cached["text_ko"],
                     "audio": bool(audio), "cached": True, "trans": True}
-        ko = llm.translate_en_to_ko(txt_en)
+        ko = llm.translate_en_to_ko(txt_en, prompt=settings.pic_trans_prompt())
         if ko:
             with db.tx() as c:
                 c.execute("UPDATE english_phrase_cache SET text_ko=? WHERE page_id=? AND level=?",
@@ -359,7 +359,7 @@ def _process_page(pid: int, kind: str = "read", describe: bool = False, force: b
         if step == "translate":
             if not en_all:
                 return {"id": pid, "ok": False, "reason": "영어 텍스트 없음(OCR 먼저)"}
-            ko = llm.translate_en_to_ko(en_all)
+            ko = llm.translate_en_to_ko(en_all, prompt=settings.read_trans_prompt())
             if not ko:
                 return {"id": pid, "ok": False, "reason": "번역 실패(LLM 설정 확인) — 기존 번역 유지"}
             with db.tx() as c:
@@ -382,7 +382,7 @@ def _process_page(pid: int, kind: str = "read", describe: bool = False, force: b
         en = en or (row["ocr_text"] or "")
         ko = "" if force else (row["translation"] or "")
         if not ko and en:
-            ko = llm.translate_en_to_ko(en)
+            ko = llm.translate_en_to_ko(en, prompt=settings.read_trans_prompt())
         if force and not ko:
             ko = row["translation"] or ""   # 번역 실패 시 기존 번역 유지(지우지 않음)
         with db.tx() as c:

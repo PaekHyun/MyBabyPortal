@@ -133,6 +133,22 @@ def pic_role() -> str:
     return (_get("pic_role") or "").strip() or PIC_ROLE_DEFAULT
 
 
+# ── 영→한 번역 시스템 프롬프트(따라읽기/그림 별도) ──
+# 기본값 = 과거 llm.translate_en_to_ko 내장 문구(행동 보존)
+TRANS_PROMPT_DEFAULT = ("You translate English children's book text into natural Korean. "
+                        "Return ONLY the Korean translation. No notes, no English, no quoting.")
+
+
+def read_trans_prompt() -> str:
+    """따라읽기 번역 프롬프트(업로드 OCR 후 번역·번역 재처리). 빈값 → 기본."""
+    return (_get("read_trans_prompt") or "").strip() or TRANS_PROMPT_DEFAULT
+
+
+def pic_trans_prompt() -> str:
+    """그림보고말하기 번역 프롬프트(자료관리 🈳 번역 버튼). 빈값 → 기본."""
+    return (_get("pic_trans_prompt") or "").strip() or TRANS_PROMPT_DEFAULT
+
+
 def pic_rules() -> str:
     return (_get("pic_rules") or "").strip() or PIC_RULES_DEFAULT
 
@@ -289,6 +305,8 @@ def get_settings():
             "pic_level_count": pic_level_count(),
             "pic_role": pic_role(), "pic_rules": pic_rules(),
             "pic_level_prompts": pic_level_prompts(),
+            "read_trans_prompt": read_trans_prompt(), "pic_trans_prompt": pic_trans_prompt(),
+            "trans_prompt_default": TRANS_PROMPT_DEFAULT,
             "pic_defaults": {"role": PIC_ROLE_DEFAULT, "rules": PIC_RULES_DEFAULT,
                              "levels": {str(k): v for k, v in PIC_LEVEL_DEFAULTS.items()}}}
 
@@ -428,6 +446,11 @@ def update_settings(payload: dict):
         _set("pic_role", str(payload["pic_role"] or "").strip()); changed["pic_role"] = True
     if "pic_rules" in payload:
         _set("pic_rules", str(payload["pic_rules"] or "").strip()); changed["pic_rules"] = True
+    # 영어 — 번역 프롬프트(따라읽기/그림보고말하기 별도)
+    if "read_trans_prompt" in payload:
+        _set("read_trans_prompt", str(payload["read_trans_prompt"] or "").strip()); changed["read_trans_prompt"] = True
+    if "pic_trans_prompt" in payload:
+        _set("pic_trans_prompt", str(payload["pic_trans_prompt"] or "").strip()); changed["pic_trans_prompt"] = True
     if "pic_level_prompts" in payload:
         val = payload["pic_level_prompts"]
         if not isinstance(val, dict):

@@ -258,8 +258,13 @@ def describe_picture(base: str, level: int, image_path: str | None = None) -> di
         return {"ok": False, "reason": "vision_error", "detail": str(ex)[:200]}
 
 
-def translate_en_to_ko(text: str) -> str:
-    """영어 → 한국어 번역(영어Learner 책 문장). LLM 없으면 빈 문자열."""
+TRANS_SYSTEM_DEFAULT = ("You translate English children's book text into natural Korean. "
+                        "Return ONLY the Korean translation. No notes, no English, no quoting.")
+
+
+def translate_en_to_ko(text: str, prompt: str | None = None) -> str:
+    """영어 → 한국어 번역(영어Learner 책 문장). prompt: 시스템 프롬프트 overrides(설정→영어→번역 프롬프트).
+    LLM 없으면 빈 문자열."""
     t = (text or "").strip()
     if not t:
         return ""
@@ -267,8 +272,7 @@ def translate_en_to_ko(text: str) -> str:
     if not is_available("read"):
         print(f"[translate] LLM 미설정/불가(engine={c['engine'] or 'none'}, base={c['base_url'] or '-'}) → 번역 건너뜀")
         return ""
-    sys = ("You translate English children's book text into natural Korean. "
-           "Return ONLY the Korean translation. No notes, no English, no quoting.")
+    sys = (prompt or "").strip() or TRANS_SYSTEM_DEFAULT
     try:
         out = (_call(sys, t, "read") or "").strip()
         print(f"[translate] {c['engine']} OK ({len(t)}→{len(out)}자)")

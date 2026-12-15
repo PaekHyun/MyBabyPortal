@@ -206,6 +206,15 @@ export async function viewSettings() {
       <div class="row" style="margin-top:6px"><span class="muted" style="width:110px">공통 규칙</span>
         <textarea id="setPicRules" class="grow" rows="8">${esc(st.pic_rules || "")}</textarea></div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
+      <h3>영어 · 번역 프롬프트 (영→한)</h3>
+      <div class="muted">번역에 AI에 보내는 시스템 프롬프트입니다. <b>📖 따라 읽기</b>(업로드 OCR 후 번역 · 번역 재처리)와 <b>🖼 그림 보고 말하기</b>(자료관리 🈳 번역 버튼)가 <b>각각 따로</b> 적용됩니다. 그림 생성(통합 · 글자로 읽어주기)의 번역은 위 <b>단계 프롬프트</b>의 text_ko 지시를 씁니다. 비우면 기본값(영어 동화 문장을 자연스러운 한국어로, 번역문만 출력).</div>
+      <div class="row" style="margin-top:8px"><span class="muted" style="width:130px">📖 따라 읽기</span>
+        <button class="ghost" id="setReadTransReset">🔄 기본값</button></div>
+      <div class="row" style="margin-top:4px"><textarea id="setReadTransPrompt" class="grow" rows="3" placeholder="${esc(st.trans_prompt_default || "")}">${esc(st.read_trans_prompt || "")}</textarea></div>
+      <div class="row" style="margin-top:8px"><span class="muted" style="width:130px">🖼 그림 보고 말하기</span>
+        <button class="ghost" id="setPicTransReset">🔄 기본값</button></div>
+      <div class="row" style="margin-top:4px"><textarea id="setPicTransPrompt" class="grow" rows="3" placeholder="${esc(st.trans_prompt_default || "")}">${esc(st.pic_trans_prompt || "")}</textarea></div>
+      <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <div class="muted">단어 사전(한↔영), 자료관리 OCR 후 <b>영→한 번역</b>, 그림 보고 말하기 <b>단계별 설명</b>에 사용합니다.</div>
       <div class="muted" style="margin-top:8px">용도를 골라 순위(1·2·3)별 LLM을 지정합니다. 1순위 실패 시 2→3순위로 자동 시도합니다. 용도별 엔진이 "없음"이면 아래 <b>공통</b>을 씁니다.<br><b>그림보고 말하기</b>는 그림을 직접 보내므로 <b>비전 모델</b>을 지정하세요(예: Groq <code>meta-llama/llama-4-maverick-17b-128e-instruct</code> / <code>…-scout-17b-16e-instruct</code>, Gemini, 자체 서버 VL). 비전 미지원이면 OCR 텍스트로 자동 폴백합니다.</div>
       <div class="row" style="margin-top:8px" id="llmScopeTabs"></div>
@@ -274,6 +283,10 @@ export async function viewSettings() {
         t.value = defs[k] !== undefined ? defs[k] : (defs[String(k)] || "");
       });
     };
+    // 번역 프롬프트 기본값 복원(빈값 = 기본 동작 — 저장 시 기본 문구가 DB에 들어감)
+    const trDef = st.trans_prompt_default || "";
+    $("#setReadTransReset").onclick = () => { $("#setReadTransPrompt").value = trDef; };
+    $("#setPicTransReset").onclick = () => { $("#setPicTransPrompt").value = trDef; };
     // ── 공통 [설정 저장] — 영어 탭의 모든 입력을 한 번에 저장 ──
     $("#setSave").onclick = async () => {
       const pl = {};
@@ -297,6 +310,9 @@ export async function viewSettings() {
       const pprompts = {};
       document.querySelectorAll("#setPicLevels textarea").forEach((t) => { pprompts[t.dataset.piclv] = t.value; });
       pl.pic_level_prompts = pprompts;
+      // 번역 프롬프트(따라읽기/그림 별도)
+      pl.read_trans_prompt = $("#setReadTransPrompt").value;
+      pl.pic_trans_prompt = $("#setPicTransPrompt").value;
       // LLM(현재 용도 탭의 1·2·3순위)
       const post = llmScope === "common" ? "" : "_" + llmScope;
       for (const n of [1, 2, 3]) {
