@@ -247,7 +247,7 @@ def describe_picture(base: str, level: int, image_path: str | None = None) -> di
         c0 = llm_config()
         print(f"[describe] LLM 미설정/불가(engine={c0['engine'] or 'none'}) → 단계 생성 건너뜀")
         return {"ok": False, "reason": "no_llm"}
-    from . import settings as _st   # settings→llm 최상위 상호-import 회피 → 함수 내부 import
+    from .modules import settings as _st   # settings는 app.modules에 있음(app.settings 아님). settings→llm 최상위 상호-import 회피 → 함수 내부 import
     sys = _st.picture_prompt(level)   # 역할 + 단계별 지침 + 공통 규칙(설정→영어→그림 단계 프롬프트)
     try:
         data = _extract_json(_call(sys, "Describe this picture.", "picture", image_path=image_path))
