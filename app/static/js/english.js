@@ -1,11 +1,11 @@
-// ── 모듈 6: 영어 — 학습(그림 보고 말하기 / 따라 읽기 / 단어장) ──
+// ── 모듈 6: 영어 — 학습(따라 읽기 / 그림 보고 말하기 / 단어장) ──
 // 자료관리(업로드·트리·OCR·AI 단계)는 english-manage.js 로 분리.
 import { API, $, _cfg, api, el, esc, lhOf, nl2br, post, view } from "./core.js";
 import { enManage } from "./english-manage.js";
 
 let ENSUB = "learn";   // 영어 탭 서브탭: learn(학습) / manage(자료관리)
 let ENPAGE = null;      // 학습 중인 페이지 인덱스
-let ENMODE = "picture";   // 학습 모드: picture / read / vocab
+let ENMODE = "read";       // 학습 모드: read(따라 읽기, 기본) / picture / vocab
 let ENPLAYERS = {};        // 학습 트리: 시리즈 펼침
 let ENBOOKOPEN = {};       // 학습 트리: 책 펼침(페이지 썸네일)
 let ENLEVEL = 1;           // 그림 모드 단계(1~5)
@@ -38,7 +38,7 @@ async function enLearn() {
   const body = $("#enBody");
   body.innerHTML = `<div class="row" style="margin-bottom:12px" id="enModeTabs"></div><div id="enModeBody"></div>`;
   const tabs = $("#enModeTabs");
-  for (const [k, label] of [["picture", "🖼 그림 보고 말하기"], ["read", "📖 따라 읽기"], ["vocab", "📓 단어장"]]) {
+  for (const [k, label] of [["read", "📖 따라 읽기"], ["picture", "🖼 그림 보고 말하기"], ["vocab", "📓 단어장"]]) {
     const b = el(`<button class="${k === ENMODE ? "active" : ""}">${label}</button>`);
     b.onclick = () => { ENMODE = k; enLearn(); };
     tabs.appendChild(b);
