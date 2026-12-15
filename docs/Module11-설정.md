@@ -53,6 +53,7 @@
   - **LLM 용도별(공통/따라읽기/그림보고말하기) × 1·2·3순위 폴백**(groq/gemini/openai/ollama, base_url·model). 그림보고 말하기는 **비전 모델** 지정
   - **TTS**: 목소리(여/남)·**기준속도(1.25×, mp3 생성)**·**권 끝에서 넘기기**
   - **줄간격**: 영어·한글 본문 줄간격(1.0~3.0)
+  - **한국어 글자 크기**: 따라읽기·그림모드 번역(한글) 글자(14~40px, 기본 22, `en_ko_font_size`)
   - **발음평가(Azure Speech Pronunciation)**: 리전·키. **키 없으면 말하기 평가 체크박스 비활성**(백엔드 400)
 - **자격증명 파일**: `data/secrets/_cred_key.json`(또는 `secrets/_cred_key.json`). 화면 입력 > 파일, git 제외. LLM은 `llm`/`llm2`/`llm3`(공통)·`llm_read`/`llm_picture`(+`2`/`3`) 섹션
 - **검증**: `GET/PUT /settings` 실행(줄간격·TTS·wrap·LLM 용도별·키 파일 인식) 통과

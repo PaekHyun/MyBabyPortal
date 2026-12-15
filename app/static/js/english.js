@@ -13,7 +13,9 @@ let ENVOPEN = {};          // 단어장 A/B/C 펼침(기본 접힘)
 let ENVSEL = null;         // 선택한 단어 id
 let ENVBLIND = true;       // 단어 뜻 가리기
 let ENVBLINDX = 0;         // (예약)
+let ENPICMASK = true;      // 그림 모드: 영어·한글 글자 모자이크 가리기(기본 ON, 체크 해제하면 보임)
 const LEVEL_HINT = { 1: "아주 간단히", 2: "짧은 구", 3: "짧은 문장", 4: "한 문장", 5: "두 문장" };
+const koFs = () => Number(_cfg.en_ko_font_size) || 22;   // 번역(한글) 글자 크기 px (설정→영어에서 조절)
 
 export async function viewEnglish() {
   const v = view();
@@ -96,10 +98,11 @@ async function enPages(st) {
             <button class="ghost" id="enStopBtn">⏹ 정지</button>
             <span class="muted">속도</span>
             <select id="enRate">
-              <option value="0.8">0.8×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option></select>
+              <option value="0.5">0.5×</option><option value="0.8">0.8×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option></select>
             ${ENMODE === "picture" ? `<span class="muted">단계</span>
               <select id="enLevel" style="width:96px">${[1, 2, 3, 4, 5].map((l) => `<option value="${l}" ${ENLEVEL === l ? "selected" : ""}>${l}단계</option>`).join("")}</select>
-              <span class="muted">${LEVEL_HINT[ENLEVEL]}</span>` : ""}
+              <span class="muted">${LEVEL_HINT[ENLEVEL]}</span>
+              <label class="tag" style="margin-left:auto" title="체크하면 아래 영어·한글 글자가 모자이크로 가려집니다">🙈 <input type="checkbox" id="enPicMask" style="width:auto" ${ENPICMASK ? "checked" : ""}> 글자 가리기</label>` : ""}
           </div>
           <div class="row" style="margin-top:8px">
             <button class="primary" id="enRecBtn" ${speakingOn ? "" : "disabled"}>🎙 녹음 시작</button>
@@ -119,7 +122,7 @@ async function enPages(st) {
     loadPictureDesc(p, stage);
   } else {
     stage.innerHTML = img + `<div class="kid-cover" style="font-size:20px;line-height:${lhOf(_cfg.en_line_height)}">${nl2br(p.ocr_text || "(빈 페이지)")}</div>` +
-      `<div class="muted" style="margin-top:6px;line-height:${lhOf(_cfg.en_ko_line_height, 1.8)}">${nl2br(p.translation || "")}</div>`;
+      `<div class="muted" style="margin-top:6px;font-size:${koFs()}px;line-height:${lhOf(_cfg.en_ko_line_height, 1.8)}">${nl2br(p.translation || "")}</div>`;
   }
   body.querySelectorAll("button[data-src]").forEach((b) => b.onclick = () => { const id = b.dataset.src; ENPLAYERS[id] = ENPLAYERS[id] === false ? true : false; enLearn(); });
   body.querySelectorAll("[data-book]").forEach((b) => b.onclick = () => {
@@ -146,7 +149,8 @@ async function enPages(st) {
     if (ENMODE === "picture") {
       const d = await getPictureDesc(p.id, ENLEVEL);   // 캐시/생성
       const box = stage.querySelector("#enPicText");
-      if (d && box) box.innerHTML = d.text_en ? `<div class="kid-cover" style="font-size:20px;line-height:${lhOf(_cfg.en_line_height)}">${nl2br(d.text_en)}</div>` + (d.text_ko ? `<div class="muted" style="margin-top:4px;line-height:${lhOf(_cfg.en_ko_line_height)}">${nl2br(d.text_ko)}</div>` : "") + `<div class="muted" style="margin-top:4px">${d.cached ? "저장된 설명(캐시)" : "AI가 생성해 저장함"}</div>` : "";
+      if (d && box) box.innerHTML = d.text_en ? `<div class="kid-cover" style="font-size:20px;line-height:${lhOf(_cfg.en_line_height)}">${nl2br(d.text_en)}</div>` + (d.text_ko ? `<div class="muted" style="margin-top:4px;font-size:${koFs()}px;line-height:${lhOf(_cfg.en_ko_line_height)}">${nl2br(d.text_ko)}</div>` : "") + `<div class="muted" style="margin-top:4px">${d.cached ? "저장된 설명(캐시)" : "AI가 생성해 저장함"}</div>` : "";
+      applyPicMask();
       if (d && d.text_en) {
         const la = new Audio(`${API}/english/pages/${p.id}/audio-level/${ENLEVEL}?t=${Date.now()}`);
         la.playbackRate = playRate;
@@ -165,6 +169,7 @@ async function enPages(st) {
     try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {}
   };
   if ($("#enLevel")) $("#enLevel").onchange = (ev) => { ENLEVEL = parseInt(ev.target.value, 10); enLearn(); };
+  if ($("#enPicMask")) $("#enPicMask").onchange = (ev) => { ENPICMASK = ev.target.checked; applyPicMask(); };
   $("#enRecBtn").onclick = () => {
     $("#enResult").innerHTML = ENMODE === "picture"
       ? `<div class="muted">🎙 녹음 → STT → 등급(문법+발음) + 상위 단계 문장 + 다시 듣기 (다음 단계에서 연결)</div>`
@@ -183,11 +188,17 @@ async function loadPictureDesc(p, stage) {
   try { d = await api(`/english/describe?page_id=${p.id}&level=${ENLEVEL}`); } catch (e) {}
   if (d && d.text_en) {
     box.innerHTML = `<div class="kid-cover" style="font-size:20px;line-height:${lhOf(_cfg.en_line_height)}">${nl2br(d.text_en)}</div>` +
-      (d.text_ko ? `<div class="muted" style="margin-top:4px;line-height:${lhOf(_cfg.en_ko_line_height)}">${nl2br(d.text_ko)}</div>` : "") +
+      (d.text_ko ? `<div class="muted" style="margin-top:4px;font-size:${koFs()}px;line-height:${lhOf(_cfg.en_ko_line_height)}">${nl2br(d.text_ko)}</div>` : "") +
       `<div class="muted" style="margin-top:4px">${d.cached ? "저장된 설명(캐시)" : "AI가 생성해 저장함"}</div>`;
   } else {
     box.innerHTML = `<div class="muted" style="margin-top:6px">사진을 보고 영어로 말해 보세요. "🔊 AI가 읽어주기"를 누르면 ${ENLEVEL}단계 설명을 만들어 저장합니다.</div>`;
   }
+  applyPicMask();
+}
+// 그림 모드: 영어·한글 글자 모자이크 가리기 토글(ENPICMASK — 체크박스 "글자 가리기")
+function applyPicMask() {
+  const box = document.querySelector("#enPicText");
+  if (box) box.classList.toggle("en-pic-mask", ENPICMASK);
 }
 // ── 모드 C: 단어장 — 검색·저장·A/B/C 트리·단어 학습 ──
 async function enVocab(st) {

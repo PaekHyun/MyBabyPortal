@@ -101,6 +101,32 @@ def create_book(payload: dict):
         return {"id": cur.lastrowid}
 
 
+@router.patch("/books/{book_id}")
+def rename_book(book_id: int, payload: dict):
+    """책 이름 수정."""
+    name = str(payload.get("name") or "").strip()
+    if not name:
+        raise HTTPException(400, "이름을 입력하세요")
+    if not db.query_one("SELECT id FROM english_books WHERE id=?", (book_id,)):
+        raise HTTPException(404, "book not found")
+    with db.tx() as c:
+        c.execute("UPDATE english_books SET name=? WHERE id=?", (name, book_id))
+    return {"ok": True}
+
+
+@router.patch("/series/{sid}")
+def rename_series(sid: int, payload: dict):
+    """시리즈 이름 수정."""
+    name = str(payload.get("name") or "").strip()
+    if not name:
+        raise HTTPException(400, "이름을 입력하세요")
+    if not db.query_one("SELECT id FROM english_series WHERE id=?", (sid,)):
+        raise HTTPException(404, "series not found")
+    with db.tx() as c:
+        c.execute("UPDATE english_series SET name=? WHERE id=?", (name, sid))
+    return {"ok": True}
+
+
 def _tts_edge_sync(text: str, out_path: str, voice: str = "en-US-AriaNeural", rate: str = "+0%") -> bool:
     """서버 TTS(edge-tts, mp3). 미설치/실패 시 False → 프론트가 브라우저 TTS 로 대체.
 
@@ -264,11 +290,28 @@ def _tts_rate_str() -> str:
     return f"{pct:+d}%"
 
 
-def _process_page(pid: int, kind: str = "read", describe: bool = False, force: bool = False) -> dict:
+def _regen_tts(row, en: str) -> bool:
+    """기존 영어 텍스트로 페이지 TTS mp3 를 다시 만들어 audio_path 에 저장."""
+    bk = db.query_one("SELECT series_id, kind FROM english_books WHERE id=?", (row["book_id"],))
+    k2 = row["kind"] or (bk["kind"] if bk else "read") or "read"
+    label = "그림보고말하기" if k2 == "picture" else "따라읽기"
+    sid = (bk["series_id"] if bk else 0) or 0
+    meta = utils.save_upload("english", f"p{row['id']}.mp3", b"", label, str(sid), str(row["book_id"] or 0), "tts")
+    ap = str(utils.abs_path(meta["rel_path"]))
+    if _tts_edge_sync(en, ap, voice=_tts_voice_name(), rate=_tts_rate_str()):
+        with db.tx() as c:
+            c.execute("UPDATE english_pages SET audio_path=? WHERE id=?", (meta["rel_path"], row["id"]))
+        return True
+    return False
+
+
+def _process_page(pid: int, kind: str = "read", describe: bool = False, force: bool = False, step: str = "all") -> dict:
     """페이지 후처리.
 
     - read(따라 읽기): OCR(영어 추출) → LLM 번역(영→한) → TTS 서버 생성(있으면).
       force=True 면 번역·TTS를 다시 생성(텍스트 수정 후).
+      step: "all"(전체) | "translate"(기존 영어로 번역만 재생성) | "tts"(기존 영어로 mp3만 재생성).
+      번역·TTS 실패 시 기존 값은 지우지 않는다.
     - picture(그림): describe=true 면 1~5단계 AI 설명 생성.
     """
     row = db.query_one("SELECT * FROM english_pages WHERE id=?", (pid,))
@@ -276,6 +319,21 @@ def _process_page(pid: int, kind: str = "read", describe: bool = False, force: b
         return {"id": pid, "ok": False}
     out: dict = {"id": pid}
     if kind == "read":
+        en_all = (row["ocr_text"] or row["text_en"] or "").strip()
+        if step == "translate":
+            if not en_all:
+                return {"id": pid, "ok": False, "reason": "영어 텍스트 없음(OCR 먼저)"}
+            ko = llm.translate_en_to_ko(en_all)
+            if not ko:
+                return {"id": pid, "ok": False, "reason": "번역 실패(LLM 설정 확인) — 기존 번역 유지"}
+            with db.tx() as c:
+                c.execute("UPDATE english_pages SET translation=?, text_en=? WHERE id=?", (ko, en_all, pid))
+            return {"id": pid, "ok": True, "translation": ko}
+        if step == "tts":
+            if not en_all:
+                return {"id": pid, "ok": False, "reason": "영어 텍스트 없음(OCR 먼저)"}
+            ok = _regen_tts(row, en_all)
+            return {"id": pid, "ok": ok, **({} if ok else {"reason": "TTS 합성 실패(edge-tts 설치/네트워크 확인)"})}
         img = row["image_path"]
         en = "" if force else (row["ocr_text"] or "")
         if img and not en:
@@ -289,20 +347,16 @@ def _process_page(pid: int, kind: str = "read", describe: bool = False, force: b
         ko = "" if force else (row["translation"] or "")
         if not ko and en:
             ko = llm.translate_en_to_ko(en)
+        if force and not ko:
+            ko = row["translation"] or ""   # 번역 실패 시 기존 번역 유지(지우지 않음)
         with db.tx() as c:
             c.execute("UPDATE english_pages SET ocr_text=?, text_en=?, translation=? WHERE id=?", (en, en, ko, pid))
         out.update({"ocr_text": en, "translation": ko})
         if en and (force or not row["audio_path"]):
-            bk = db.query_one("SELECT series_id, kind FROM english_books WHERE id=?", (row["book_id"],))
-            k2 = row["kind"] or (bk["kind"] if bk else "read") or "read"
-            label = "그림보고말하기" if k2 == "picture" else "따라읽기"
-            sid = (bk["series_id"] if bk else 0) or 0
-            meta = utils.save_upload("english", f"p{pid}.mp3", b"", label, str(sid), str(row["book_id"] or 0), "tts")
-            ap = str(utils.abs_path(meta["rel_path"]))
-            if _tts_edge_sync(en, ap, voice=_tts_voice_name(), rate=_tts_rate_str()):
-                with db.tx() as c:
-                    c.execute("UPDATE english_pages SET audio_path=? WHERE id=?", (meta["rel_path"], pid))
-                out["audio"] = True
+            out["audio"] = _regen_tts(row, en)
+        out["ok"] = bool(en)
+        if not en:
+            out["reason"] = "영어 텍스트 없음(이미지 업로드·OCR 확인)"
     elif describe:
         _gen_levels(pid)
         out["described"] = True
@@ -371,12 +425,17 @@ def get_page_image(pid: int):
 
 
 @router.post("/pages/{pid}/process")
-def process_page(pid: int, force: bool = False):
-    """페이지 수동 재처리 — read: OCR→번역→TTS / picture: 1~5단계 설명. force=텍스트 수정 후 재생성."""
+def process_page(pid: int, force: bool = False, step: str = "all"):
+    """페이지 수동 재처리 — read: OCR→번역→TTS / picture: 1~5단계 설명.
+
+    force=텍스트 수정 후 재생성. step: all(전체) | translate(번역만) | tts(TTS만).
+    """
     row = db.query_one("SELECT kind FROM english_pages WHERE id=?", (pid,))
     if not row:
         raise HTTPException(404, "page not found")
-    return {"ok": True, "result": _process_page(pid, kind=row["kind"] or "read", describe=(row["kind"] == "picture"), force=force)}
+    if step not in ("all", "translate", "tts"):
+        raise HTTPException(400, "step은 all|translate|tts 중 하나여야 합니다")
+    return {"ok": True, "result": _process_page(pid, kind=row["kind"] or "read", describe=(row["kind"] == "picture"), force=force, step=step)}
 
 
 @router.get("/pages/{pid}")

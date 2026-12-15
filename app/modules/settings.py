@@ -93,6 +93,15 @@ def _lh_en(key: str, default: float) -> float:
         return default
 
 
+def en_ko_font_size() -> int:
+    """번역(한글) 글자 크기(px) — 기본 22, 14~40 클램프."""
+    try:
+        v = int(float(_get("en_ko_font_size") or 22))
+    except Exception:  # noqa: BLE001
+        v = 22
+    return max(14, min(40, v))
+
+
 # ── 영어 음성(말하기 평가) 설정 ──────────────────
 def english_pron_engine() -> str:
     """발음평가 엔진: 'none' | 'azure'(Azure Speech·월 5시간 무료).
@@ -151,6 +160,7 @@ def get_settings():
     return {"sync_minutes": sync_minutes(), "board_authors": board_authors(),
             "pa_line_height": pa_line_height(), "bd_line_height": bd_line_height(),
             "en_line_height": en_line_height(), "en_ko_line_height": en_ko_line_height(),
+            "en_ko_font_size": en_ko_font_size(),
             "en_tts_voice": en_tts_voice(), "en_tts_rate": en_tts_rate(),
             "en_wrap_pages": en_wrap_pages(),
             "english_pron_engine": english_pron_engine(),
@@ -202,6 +212,15 @@ def update_settings(payload: dict):
                 raise HTTPException(400, "줄간격은 1.0~3.0 입니다")
             _set(key, str(v))
             changed[key] = v
+
+    if "en_ko_font_size" in payload:
+        try:
+            v = int(float(payload["en_ko_font_size"]))
+        except Exception:  # noqa: BLE001
+            raise HTTPException(400, "글자 크기가 올바르지 않습니다")
+        v = max(14, min(40, v))
+        _set("en_ko_font_size", str(v))
+        changed["en_ko_font_size"] = v
 
     if "en_wrap_pages" in payload:
         _set("en_wrap_pages", "1" if payload["en_wrap_pages"] in (True, "1", 1, "true") else "0")

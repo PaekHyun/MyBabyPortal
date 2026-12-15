@@ -47,6 +47,7 @@
   .imggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
   /* 아이 일기: 제목 아래 줄바꿈해서 사진, 사진 그룹/대표/삭제 */
   .kid-cover{display:block;margin-bottom:6px}
+  .en-pic-mask{filter:blur(10px);user-select:none;-webkit-user-select:none;transition:filter .2s}
   .kid-imgs{display:flex;flex-wrap:wrap;gap:6px}
   .kid-img img,.kid-photo img{cursor:zoom-in;border-radius:12px;border:1px solid var(--line);max-width:140px;display:block}
   .kid-photo{position:relative}
@@ -115,6 +116,6 @@
 
 <div class="ambient" id="ambient"><img id="ambientImg" alt="" /><div class="dday" id="ambientDday"></div></div>
 
-<script type="module" src="/static/js/main.js?v=80"></script>
+<script type="module" src="/static/js/main.js?v=81"></script>
 </body>
 </html>

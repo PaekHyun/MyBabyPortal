@@ -1,8 +1,10 @@
 // ── 모듈 6: 영어 — 자료관리 서브탭(시리즈/책/페이지 업로드·트리·OCR·AI 단계) ──
-import { API, $, api, esc, lightbox, post, upload } from "./core.js";
+import { API, $, api, esc, lightbox, patch, post, upload } from "./core.js";
 
 let ENMANKIND = "read";   // 자료관리: read(따라 읽기) / picture(그림 보고 말하기)
 let ENMTREE = {};          // 자료관리 트리 펼침(기본 접힘)
+let ENMSEL = {};           // 일괄 재처리: 체크박스 선택된 페이지(id → true)
+let selPage = null;        // 트리에서 선택한 페이지(id) — 텍스트 수정 대상(재실행에도 유지)
 
 export async function enManage() {
   const kind = ENMANKIND;                       // read | picture
@@ -18,7 +20,7 @@ export async function enManage() {
       </select></div>
     <div class="card"><h3>시리즈</h3>
       <div class="row"><input class="grow" id="enSeries" placeholder="시리즈명 (예: Activity)"><button class="primary" id="enSeriesAdd">시리즈 추가</button></div>
-      <div style="margin-top:6px">${series.series.map((s2) => `<span class="tag">${esc(s2.name)}</span>`).join("") || "<span class='muted'>없음</span>"}</div></div>
+      <div style="margin-top:6px">${series.series.map((s2) => `<span class="tag" style="display:inline-flex;align-items:center;gap:4px">${esc(s2.name)}<button class="ghost" data-rns="${s2.id}" data-rnname="${esc(s2.name)}" title="시리즈 이름 수정" style="padding:0 5px;font-size:11px;line-height:1.5">✏</button></span>`).join("") || "<span class='muted'>없음</span>"}</div></div>
     <div class="card" style="margin-top:12px"><h3>책 (${isPic ? "그림" : "따라 읽기"}) 만들기</h3>
       <div class="row"><select class="grow" id="enBookSeries">${series.series.map((s2) => `<option value="${s2.id}">${esc(s2.name)}</option>`).join("")}</select>
         <input class="grow" id="enBook" placeholder="책 이름 (예: Activity 1)">
@@ -26,7 +28,7 @@ export async function enManage() {
     <div class="card" style="margin-top:12px" id="enPagesBox"></div>
     <div class="card" style="margin-top:12px" id="enManTree"></div>`;
 
-  $("#enManKind").onchange = (ev) => { ENMANKIND = ev.target.value; enManage(); };
+  $("#enManKind").onchange = (ev) => { ENMANKIND = ev.target.value; ENMSEL = {}; enManage(); };
   $("#enSeriesAdd").onclick = async () => { const n = $("#enSeries").value.trim(); if (!n) return; await post("/english/series", { name: n, kind }); enManage(); };
   $("#enBookAdd").onclick = async () => {
     const name = $("#enBook").value.trim(); if (!name) return;
@@ -34,7 +36,33 @@ export async function enManage() {
     await post("/english/books", { series_id: parseInt(sid, 10), name, kind });
     enManage();
   };
-  let selPage = null;
+  // 시리즈/책 이름 수정: ✏ → 인라인 입력(저장→PATCH, 취소/ESC→다시 렌더)
+  async function startRename(btn) {
+    const isSeries = !!btn.dataset.rns;
+    const id = btn.dataset.rns || btn.dataset.rnb;
+    const input = document.createElement("input");
+    input.value = btn.dataset.rnname || "";
+    input.style.cssText = "width:170px;font-size:13px;padding:3px 8px";
+    const save = document.createElement("button");
+    save.className = "ghost"; save.textContent = "✓"; save.title = "저장";
+    const cancel = document.createElement("button");
+    cancel.className = "ghost"; cancel.textContent = "✕"; cancel.title = "취소";
+    btn.replaceWith(input, save, cancel);
+    input.focus(); input.select();
+    const done = async () => {
+      const name = input.value.trim();
+      if (name) {
+        try { await patch(`/english/${isSeries ? "series" : "books"}/${id}`, { name }); }
+        catch (e) { alert("이름 수정 실패: " + (e.message || e)); return; }
+      }
+      enManage();
+    };
+    save.onclick = done;
+    cancel.onclick = () => enManage();
+    input.onkeydown = (ev) => { if (ev.key === "Enter") done(); else if (ev.key === "Escape") enManage(); };
+  }
+  body.querySelectorAll("[data-rns]").forEach((x) => x.onclick = () => startRename(x));
+
   await renderBookPages();
   await renderTree();
 
@@ -84,11 +112,13 @@ export async function enManage() {
       const sBooks = bks.filter((bk) => bk.series_id === s2.id);
       const open = ENMTREE["s" + s2.id] === true;
       rows.push(`<div style="margin-top:4px"><button class="ghost" data-mts="${s2.id}" style="padding:2px 4px">${open ? "▾" : "▸"} 📚 ${esc(s2.name)} <span class="muted">(${sBooks.length})</span></button>
+        <button class="ghost" data-rns="${s2.id}" data-rnname="${esc(s2.name)}" title="시리즈 이름 수정" style="padding:1px 4px">✏</button>
         <button class="ghost" data-dseries="${s2.id}" style="padding:1px 4px;color:var(--warn)">✕</button></div>`);
       if (!open) continue;
       for (const bk of sBooks) {
         const bo = ENMTREE["b" + bk.id] === true;
         rows.push(`<div style="margin-left:14px"><button class="ghost" data-mtb="${bk.id}" style="padding:1px 4px">${bo ? "▾" : "▸"} 📕 ${esc(bk.name)}</button>
+          <button class="ghost" data-rnb="${bk.id}" data-rnname="${esc(bk.name)}" title="책 이름 수정" style="padding:1px 4px">✏</button>
           <button class="ghost" data-dbook="${bk.id}" style="padding:1px 4px;color:var(--warn)">✕</button></div>`);
         if (!bo) continue;
         const pgs = (await api(`/english/pages?book_id=${bk.id}`)).pages.slice().sort((x, y) => (x.page_no || 0) - (y.page_no || 0));
@@ -100,6 +130,7 @@ export async function enManage() {
           const hasImg = !!(pg.image_path && pg.image_path.trim());
           const hasTts = !!(pg.audio_path && pg.audio_path.trim());
           rows.push(`<div style="margin-left:30px;display:flex;align-items:center;gap:6px;padding:2px 0;${on ? "background:var(--accent-soft);border-radius:6px" : ""}">
+            ${!isPic ? `<input type="checkbox" data-ssel="${pg.id}" style="width:auto;margin:0;padding:3px;flex:none" title="일괄 재처리 선택" ${ENMSEL[pg.id] ? "checked" : ""}>` : ""}
             <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:34px;height:26px;object-fit:cover;border-radius:4px" onerror="this.style.visibility='hidden'">
             <button class="ghost" data-tsel="${pg.id}" style="padding:1px 4px;font-size:13px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(pg.orig_name || ("p" + (pg.page_no || "")))}">${esc(pg.orig_name || ("p" + (pg.page_no || "")))}</button>
             <span title="OCR/원문: ${esc(en.slice(0, 200))}" style="font-size:12px;color:${en ? "var(--muted,#888)" : "var(--warn)"};max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${en ? esc(en.slice(0, 46)) : "(OCR 없음)"}</span>
@@ -123,9 +154,17 @@ export async function enManage() {
       }
     }
     box.innerHTML = `<h3>🗂 시리즈 / 책 / 페이지</h3>${rows.join("") || "<div class='muted'>자료가 없습니다.</div>"}
-      <div class="row" style="margin-top:8px">
-        <button class="primary" id="enTreeAI" ${selPage ? "" : "disabled"}>${isPic ? "🔊 AI로 읽어주기 (1~5단계)" : "⚙ 선택 페이지 재처리 (OCR·번역·TTS)"}</button>
-        <span class="muted" id="enTreeMsg">${selPage ? (isPic ? "선택한 페이지의 1~5단계를 만들어 저장합니다." : "선택한 페이지를 OCR → 번역 → TTS 로 처리합니다.") : "아래에서 페이지를 먼저 선택하세요."}</span></div>
+      ${isPic ? `<div class="row" style="margin-top:8px">
+        <button class="primary" id="enTreeAI" ${selPage ? "" : "disabled"}>🔊 AI로 읽어주기 (1~5단계)</button>
+        <span class="muted" id="enTreeMsg">${selPage ? "선택한 페이지의 1~5단계를 만들어 저장합니다." : "아래에서 페이지를 먼저 선택하세요."}</span></div>`
+      : `<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
+        <label class="tag"><input type="checkbox" id="enSelAll" style="width:auto"> 전체선택</label>
+        <span class="muted" id="enSelCount"></span>
+        <button class="primary" id="enBatchAll">🔁 전부 재처리</button>
+        <button class="ghost" id="enBatchTr">🌐 번역 재처리</button>
+        <button class="ghost" id="enBatchTts">🔊 TTS 재처리</button></div>
+      <div class="muted" style="margin-top:6px">페이지를 체크하고 순차 재처리합니다. <b>전부</b>=OCR·번역·TTS 다시, <b>번역</b>=기존 영어로 재번역, <b>TTS</b>=기존 영어로 mp3 재합성. 실패해도 기존 값은 유지됩니다.</div>
+      <div class="muted" id="enTreeMsg" style="margin-top:4px"></div>`}
       ${(!isPic && selPage) ? `<div class="row" style="margin-top:8px"><button class="ghost" id="enEditTxt">✏ 텍스트 수정</button><button class="ghost" id="enRedo">🔁 다시 번역·읽기</button></div>
       <div id="enEdit" style="display:none;margin-top:8px"><textarea id="enEditArea" style="width:100%;min-height:110px;font-family:inherit"></textarea>
       <div class="row" style="margin-top:6px"><button class="primary" id="enEditSave">저장</button><button class="primary" id="enEditSave2">저장 + 다시 번역·읽기</button><button class="ghost" id="enEditCancel">취소</button></div><div class="muted" id="enEditMsg"></div></div>` : ""}`;
@@ -150,6 +189,52 @@ export async function enManage() {
       if (selPage === parseInt(x.dataset.dpage, 10)) selPage = null;
       renderBookPages(); renderTree();
     });
+    // 이름 수정(트리 시리즈/책 ✏)
+    box.querySelectorAll("[data-rns],[data-rnb]").forEach((x) => x.onclick = () => startRename(x));
+    // ── 일괄 재처리(따라읽기): 체크박스 선택 → 종류별 버튼 ──
+    const updCount = () => {
+      const c2 = box.querySelector("#enSelCount");
+      const n = Object.keys(ENMSEL).filter((k) => ENMSEL[k]).length;
+      if (c2) c2.textContent = `선택 ${n}장`;
+    };
+    box.querySelectorAll("[data-ssel]").forEach((cb) => cb.onchange = () => {
+      const id = cb.dataset.ssel;
+      if (cb.checked) ENMSEL[id] = true; else delete ENMSEL[id];
+      updCount();
+    });
+    if ($("#enSelAll")) $("#enSelAll").onchange = (ev) => {
+      box.querySelectorAll("[data-ssel]").forEach((cb) => {
+        cb.checked = ev.target.checked;
+        const id = cb.dataset.ssel;
+        if (cb.checked) ENMSEL[id] = true; else delete ENMSEL[id];
+      });
+      updCount();
+    };
+    updCount();
+    const runBatch = async (step, label, extraQ) => {
+      const ids = Object.keys(ENMSEL).filter((k) => ENMSEL[k]).map(Number).sort((a, b) => a - b);
+      const msg = box.querySelector("#enTreeMsg");
+      if (!ids.length) { if (msg) msg.textContent = "체크박스로 페이지를 먼저 선택하세요."; return; }
+      const btns = ["#enBatchAll", "#enBatchTr", "#enBatchTts"].map((s2) => box.querySelector(s2));
+      btns.forEach((b) => b && (b.disabled = true));
+      let ok = 0, bad = 0, firstErr = "";
+      for (let i = 0; i < ids.length; i++) {
+        if (msg) msg.textContent = `${label} ${i + 1}/${ids.length} 처리 중…`;
+        try {
+          const r = await api(`/english/pages/${ids[i]}/process?step=${step}${extraQ || ""}`, { method: "POST" });
+          if (r && r.result && r.result.ok) ok++;
+          else { bad++; firstErr = firstErr || (r && r.result && r.result.reason) || ""; }
+        } catch (e) { bad++; firstErr = firstErr || String(e.message || e).slice(0, 80); }
+      }
+      const finalMsg = `완료: 성공 ${ok} · 실패 ${bad}${firstErr ? " — " + firstErr : ""}`;
+      btns.forEach((b) => b && (b.disabled = false));
+      await renderBookPages(); await renderTree();
+      const m2 = box.querySelector("#enTreeMsg");
+      if (m2) m2.textContent = finalMsg;
+    };
+    const bAll = box.querySelector("#enBatchAll"); if (bAll) bAll.onclick = () => runBatch("all", "전부 재처리(OCR·번역·TTS)", "&force=true");
+    const bTr = box.querySelector("#enBatchTr"); if (bTr) bTr.onclick = () => runBatch("translate", "번역 재처리", "");
+    const bTts = box.querySelector("#enBatchTts"); if (bTts) bTts.onclick = () => runBatch("tts", "TTS 재처리", "");
     const aiBtn = box.querySelector("#enTreeAI");
     if (aiBtn) aiBtn.onclick = async () => {
       if (!selPage) return;

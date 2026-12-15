@@ -1,4 +1,4 @@
-// 월 그리드 공용 헬퍼 — 모듈 3(아이 일기)·4(부모 일기) 캘린더형 화면에서共用.
+// 월 그리드 공용 헬퍼 — 모듈 3(아이 일기)·4(부모 일기) 캘린더형 화면에서 공용.
 import { pad2, today } from "./core.js";
 
 const dstr = (dt) => `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;

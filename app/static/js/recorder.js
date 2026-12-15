@@ -1,4 +1,4 @@
-// 음성 녹음(MediaRecorder) 공용 대화상자 — 모듈 3(아이 일기)·4(부모 일기)에서共用.
+// 음성 녹음(MediaRecorder) 공용 대화상자 — 모듈 3(아이 일기)·4(부모 일기)에서 공용.
 import { api, el, esc } from "./core.js";
 
 export function recordDialog() {

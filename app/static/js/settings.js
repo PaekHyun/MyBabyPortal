@@ -97,6 +97,9 @@ export async function viewSettings() {
       <div class="row" style="margin-top:6px"><span class="muted">한글 본문 줄간격</span>
         <input id="setEnKoLh" type="number" step="0.1" min="1.0" max="3.0" value="${st.en_ko_line_height || 1.8}" style="width:90px" /></div>
       <div class="muted" style="margin-top:8px">영어 따라 읽기의 <b>영어</b>·<b>번역(한글)</b> 본문 줄간격(1.0~3.0). 기본 1.8.</div>
+      <div class="row" style="margin-top:6px"><span class="muted">한국어 글자 크기(px)</span>
+        <input id="setEnKoFs" type="number" step="1" min="14" max="40" value="${st.en_ko_font_size || 22}" style="width:90px" /></div>
+      <div class="muted" style="margin-top:4px">따라 읽기·그림 보고 말하기의 <b>번역(한글)</b> 글자 크기(14~40px). 기본 22.</div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <h3>영어 · 읽어주기(TTS)</h3>
       <div class="row"><span class="muted">목소리</span>
@@ -160,6 +163,7 @@ export async function viewSettings() {
       // 줄간격
       pl.en_line_height = parseFloat($("#setEnLh").value);
       pl.en_ko_line_height = parseFloat($("#setEnKoLh").value);
+      pl.en_ko_font_size = parseInt($("#setEnKoFs").value, 10) || 22;
       // TTS + 권 끝 넘기기
       pl.en_tts_voice = $("#setVoice").value;
       pl.en_tts_rate = parseFloat($("#setTtsRate").value);
