@@ -14,8 +14,9 @@ let ENVSEL = null;         // 선택한 단어 id
 let ENVBLIND = true;       // 단어 뜻 가리기
 let ENVBLINDX = 0;         // (예약)
 let ENPICMASK = true;      // 그림 모드: 영어·한글 글자 모자이크 가리기(기본 ON, 체크 해제하면 보임)
-const LEVEL_HINT = { 1: "아주 간단히", 2: "짧은 구", 3: "짧은 문장", 4: "한 문장", 5: "두 문장" };
+const LEVEL_HINT = { 1: "3~5단어", 2: "5~8단어", 3: "7~12단어", 4: "10~15단어", 5: "12~20단어" };   // 단계 힌트(1~5단계, 기본 프롬프트 기준)
 const koFs = () => Number(_cfg.en_ko_font_size) || 22;   // 번역(한글) 글자 크기 px (설정→영어에서 조절)
+const picCount = () => Math.max(1, Number(_cfg.pic_level_count) || 5);   // 사용 단계 수(설정→영어→그림 단계 프롬프트)
 
 export async function viewEnglish() {
   const v = view();
@@ -63,6 +64,7 @@ async function enPages(st) {
     return;
   }
   if (ENPAGE == null || ENPAGE >= list.length) ENPAGE = 0;
+  if (ENMODE === "picture" && ENLEVEL > picCount()) ENLEVEL = 1;   // 사용 단계 수 줄이면 클램프
   const p = list[ENPAGE];
   const curBookId = p.book_id;
   const bookList = list.filter((x) => String(x.book_id) === String(curBookId));
@@ -100,8 +102,8 @@ async function enPages(st) {
             <select id="enRate">
               <option value="0.5">0.5×</option><option value="0.8">0.8×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option></select>
             ${ENMODE === "picture" ? `<span class="muted">단계</span>
-              <select id="enLevel" style="width:96px">${[1, 2, 3, 4, 5].map((l) => `<option value="${l}" ${ENLEVEL === l ? "selected" : ""}>${l}단계</option>`).join("")}</select>
-              <span class="muted">${LEVEL_HINT[ENLEVEL]}</span>
+              <select id="enLevel" style="width:96px">${Array.from({ length: picCount() }, (_, i) => i + 1).map((l) => `<option value="${l}" ${ENLEVEL === l ? "selected" : ""}>${l}단계</option>`).join("")}</select>
+              <span class="muted">${LEVEL_HINT[ENLEVEL] || ""}</span>
               <label class="tag" style="margin-left:auto" title="체크하면 아래 영어·한글 글자가 모자이크로 가려집니다">🙈 <input type="checkbox" id="enPicMask" style="width:auto" ${ENPICMASK ? "checked" : ""}> 글자 가리기</label>` : ""}
           </div>
           <div class="row" style="margin-top:8px">

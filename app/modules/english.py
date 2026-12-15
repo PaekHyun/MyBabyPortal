@@ -170,7 +170,7 @@ async def upload_book_images(book_id: int, files: list[UploadFile] = File(...), 
     """책에 그림 여러 장을 업로드 → 페이지로 추가. **파일명 순서대로** page_no 부여.
 
     그림 보고 말하기(picture) 자료용. 학습 트리에는 원본 파일명으로 표시된다.
-    describe=true 이면 업로드 후 각 페이지의 1~5단계를 LLM으로 미리 생성·저장.
+    describe=true 이면 업로드 후 각 페이지의 단계를(설정된 사용 단계 수만큼) LLM으로 미리 생성·저장.
     """
     b = db.query_one("SELECT * FROM english_books WHERE id=?", (book_id,))
     if not b:
@@ -266,13 +266,16 @@ def _gen_level(page_id: int, level: int) -> dict | None:
     return {"level": level, "text_en": txt_en, "text_ko": txt_ko, "audio": bool(audio), "cached": cached_flag}
 
 
-def _gen_levels(page_id: int, levels=(1, 2, 3, 4, 5)) -> list:
+def _gen_levels(page_id: int, levels=None) -> list:
+    """단계별 생성. levels=None → 설정된 사용 단계 수만큼(설정→영어→그림 단계 프롬프트)."""
+    if levels is None:
+        levels = range(1, settings.pic_level_count() + 1)
     return [x for x in (_gen_level(page_id, lv) for lv in levels) if x]
 
 
 @router.post("/pages/{pid}/describe-all")
 def describe_all(pid: int):
-    """AI로 읽어주기: 한 페이지의 1~5단계 텍스트 + TTS mp3를 한 번에 생성·저장."""
+    """AI로 읽어주기: 한 페이지의 단계 텍스트 + TTS mp3를 한 번에 생성·저장(사용 단계 수만큼)."""
     if not db.query_one("SELECT id FROM english_pages WHERE id=?", (pid,)):
         raise HTTPException(404, "page not found")
     out = _gen_levels(pid)

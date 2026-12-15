@@ -8,7 +8,7 @@
 - 아직 정의되지 않은 모듈은 **"준비 중"** 자리만 둔다(추후 확장).
 
 ## 2. 탭 구성
-`캘린더 · 아이 일기 · 부모 일기 · 진도 · 영어 · 게시판 · 노트`
+`일반 · 캘린더 · 아이 일기 · 부모 일기 · 진도 · 영어 · 게시판 · 노트`
 
 ## 3. 항목
 | 탭 | 항목 | 값 | 비고 |
@@ -27,6 +27,8 @@
 |---|---|---|
 | GET | `/settings` | 설정 조회(비밀값 아님) — 프론트 공용 |
 | PUT | `/settings` | 설정 변경. 본문 JSON으로 항목 지정 |
+| GET | `/settings/export` | **설정을 JSON으로 내보내기**(비밀값·API 키 제외) — 다른 PC 이관용 |
+| POST | `/settings/import` | **설정 JSON 불러오기**. 키별로 적용, 실패 키는 리포트(`applied`/`failed`) |
 
 ### PUT 본문 예
 ```json
@@ -35,7 +37,15 @@
   "pa_line_height": 1.8,
   "bd_line_height": 2.0 }
 ```
-검증: `sync_minutes` 5~120·5분단위, `board_authors` 최소 1개, `*_line_height` 1.0~3.0.
+검증: `sync_minutes` 5~120·5분단위, `board_authors` 최소 1개, `*_line_height` 1.0~3.0, `pic_level_count` 1~20.
+
+### export/import 형식
+```json
+{ "app": "MyBabyPortal", "export_version": 1, "exported_at": "...",
+  "settings": { "sync_minutes": 10, "en_tts_rate": "1.25", "pic_level_count": "5", ... } }
+```
+- **비밀값(API 키)은 내보내지 않는다** — 키는 `data/secrets/_cred_key.json`을 별도 복사하거나 설정 화면에서 재입력.
+- import는 키별로 `update_settings`를 호출 — 일부 키가 실패해도 나머지는 적용되고 실패 사유를 반환.
 
 ## 5. 저장 위치
 - `sync_minutes` → `data/secrets/google_calendar.json`(기존 캘린더 설정과 공유)
@@ -51,10 +61,12 @@
 - **저장 UI**: **탭당 저장 버튼 1개**(`💾 설정 저장`). 영어 탭은 모든 입력(발음평가·줄간격·TTS·권끝 넘기기·LLM)을 **한 번에 저장**
 - **영어 탭(동작)**:
   - **LLM 용도별(공통/따라읽기/그림보고말하기) × 1·2·3순위 폴백**(groq/gemini/openai/ollama, base_url·model). 그림보고 말하기는 **비전 모델** 지정
-  - **TTS**: 목소리(여/남)·**기준속도(1.25×, mp3 생성)**·**권 끝에서 넘기기**
+  - **TTS**: 목소리(여/남)·**기준속도(1.25×, mp3 생성)**·**권 끝에서 넘기기**. 학습 화면 1.0× = TTS 자연속도의 75%(25% 느림)
   - **줄간격**: 영어·한글 본문 줄간격(1.0~3.0)
   - **한국어 글자 크기**: 따라읽기·그림모드 번역(한글) 글자(14~40px, 기본 22, `en_ko_font_size`)
+  - **그림 보고 말하기 단계 프롬프트**: **사용 단계 수(1~20, 기본 5)** + **역할/지시** + **단계별 프롬프트(1~20, ➕추가/🔄기본값)** + **공통 규칙** — AI 프롬프트를 직접 편집(`pic_role`/`pic_level_prompts`/`pic_rules`/`pic_level_count`)
   - **발음평가(Azure Speech Pronunciation)**: 리전·키. **키 없으면 말하기 평가 체크박스 비활성**(백엔드 400)
+- **일반 탭(동작)**: **설정 JSON 내보내기/불러오기** — 다른 PC에서 동일하게 사용(API 키 제외, `data/secrets/_cred_key.json` 별도 복사)
 - **자격증명 파일**: `data/secrets/_cred_key.json`(또는 `secrets/_cred_key.json`). 화면 입력 > 파일, git 제외. LLM은 `llm`/`llm2`/`llm3`(공통)·`llm_read`/`llm_picture`(+`2`/`3`) 섹션
 - **검증**: `GET/PUT /settings` 실행(줄간격·TTS·wrap·LLM 용도별·키 파일 인식) 통과
 - **미구현**: 아이 일기·진도·노트 세부 설정(자리만)

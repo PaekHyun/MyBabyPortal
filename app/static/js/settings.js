@@ -1,9 +1,9 @@
 // ── 설정 ─────────────────────────────────────
 import { $, api, el, esc, lhOf, view } from "./core.js";
 
-let _setTab = "calendar";
+let _setTab = "general";
 const SET_MODULES = [
-  ["calendar", "캘린더"], ["kid", "아이 일기"], ["parents", "부모 일기"],
+  ["general", "일반"], ["calendar", "캘린더"], ["kid", "아이 일기"], ["parents", "부모 일기"],
   ["progress", "진도"], ["english", "영어"], ["board", "게시판"], ["notes", "노트"],
 ];
 async function _putSettings(obj) {
@@ -23,7 +23,44 @@ export async function viewSettings() {
     tabs.appendChild(b);
   }
   const body = $("#setBody");
-  if (_setTab === "calendar") {
+  if (_setTab === "general") {
+    body.innerHTML = `<div class="card"><h3>💾 설정 파일 (JSON) — 다른 PC에서 똑같이 사용</h3>
+      <div class="muted">설정은 서버 데이터베이스의 <b>settings 테이블(data/portal.db)</b>에 저장됩니다. 비밀값(API 키)은 <b>data/secrets/_cred_key.json</b> 파일에 따로 저장되며(git 제외) 내보내기에 <b>포함되지 않습니다</b>.</div>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" id="setExport">💾 JSON으로 내보내기</button>
+        <button class="ghost" id="setImportBtn">📥 JSON 불러오기</button>
+        <input type="file" id="setImportFile" accept=".json,application/json" style="display:none" /></div>
+      <div id="setFileMsg" class="muted" style="margin-top:8px"></div>
+      <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
+      <div class="muted"><b>다른 PC 사용법:</b> ① 여기서 JSON 내보내기 → 파일 복사 ② 다른 PC에서 설정 → 일반 → JSON 불러오기 ③ API 키는 <code>data/secrets/_cred_key.json</code> 파일도 함께 복사(또는 설정 화면에서 재입력) ④ 서버 재시작.</div></div>`;
+    $("#setExport").onclick = async () => {
+      try {
+        const d = await api("/settings/export");
+        const blob = new Blob([JSON.stringify(d, null, 2)], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `mybabyportal-settings-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        $("#setFileMsg").textContent = `내보냈습니다 — 설정 ${Object.keys(d.settings || {}).length}개를 다운로드했습니다.`;
+      } catch (e) { $("#setFileMsg").textContent = "내보내기 실패: " + (e.message || e); }
+    };
+    $("#setImportBtn").onclick = () => $("#setImportFile").click();
+    $("#setImportFile").onchange = async (ev) => {
+      const f = ev.target.files && ev.target.files[0];
+      if (!f) return;
+      try {
+        const d = JSON.parse(await f.text());
+        const r = await api("/settings/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
+        let m = `불러오기 완료: 설정 ${r.applied}개 적용됨.`;
+        if (r.failed && r.failed.length) m += ` — 실패 ${r.failed.length}개: ` + r.failed.map((x) => `${x.key} (${x.error})`).join(", ");
+        $("#setFileMsg").textContent = m;
+      } catch (e) { $("#setFileMsg").textContent = "불러오기 실패: " + (e.message || e); }
+      ev.target.value = "";
+    };
+  } else if (_setTab === "calendar") {
     const cur = st.sync_minutes || 10;
     let opts = "";
     for (let m = 5; m <= 120; m += 5) opts += `<option value="${m}" ${m === cur ? "selected" : ""}>${m}분</option>`;
@@ -114,6 +151,18 @@ export async function viewSettings() {
       <div class="muted" style="margin-top:4px">끄면 권의 첫/끝 페이지에서 ◀▶가 비활성(기본)입니다.</div>
       <div class="muted" style="margin-top:4px">서버 TTS(edge-tts)·브라우저 TTS 모두 같은 속도 기준이 적용됩니다.</div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
+      <h3>영어 · 그림 보고 말하기 — 단계 프롬프트</h3>
+      <div class="muted">그림을 보고 단계별 영어 문장을 만들 때 AI에 보내는 프롬프트입니다. <b>사용 단계 수</b>만큼 생성·저장되고 학습 화면 단계 옵션에도 표시됩니다. 6~10단계는 기본 미사용 — 프롬프트를 채우고 단계 수를 올리면 사용할 수 있습니다.</div>
+      <div class="row" style="margin-top:8px"><span class="muted">사용 단계 수</span>
+        <input id="setPicCount" type="number" min="1" max="20" value="${st.pic_level_count || 5}" style="width:90px" />
+        <button class="ghost" id="setPicAdd">➕ 단계 추가</button>
+        <button class="ghost" id="setPicReset">🔄 기본값</button></div>
+      <div class="row" style="margin-top:6px"><span class="muted" style="width:110px">역할/지시</span>
+        <textarea id="setPicRole" class="grow" rows="3">${esc(st.pic_role || "")}</textarea></div>
+      <div id="setPicLevels"></div>
+      <div class="row" style="margin-top:6px"><span class="muted" style="width:110px">공통 규칙</span>
+        <textarea id="setPicRules" class="grow" rows="8">${esc(st.pic_rules || "")}</textarea></div>
+      <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <div class="muted">단어 사전(한↔영), 자료관리 OCR 후 <b>영→한 번역</b>, 그림 보고 말하기 <b>단계별 설명</b>에 사용합니다.</div>
       <div class="muted" style="margin-top:8px">용도를 골라 순위(1·2·3)별 LLM을 지정합니다. 1순위 실패 시 2→3순위로 자동 시도합니다. 용도별 엔진이 "없음"이면 아래 <b>공통</b>을 씁니다.<br><b>그림보고 말하기</b>는 그림을 직접 보내므로 <b>비전 모델</b>을 지정하세요(예: Groq <code>meta-llama/llama-4-maverick-17b-128e-instruct</code> / <code>…-scout-17b-16e-instruct</code>, Gemini, 자체 서버 VL). 비전 미지원이면 OCR 텍스트로 자동 폴백합니다.</div>
       <div class="row" style="margin-top:8px" id="llmScopeTabs"></div>
@@ -152,6 +201,36 @@ export async function viewSettings() {
         `<div class="muted" style="margin-top:6px">예시 · 자체 서버(OpenAI 호환): base_url <code>http://166.79.26.88:8000/v1</code>, 키 불필요 · Groq/Gemini: 키만 · Ollama(네이티브): base_url <code>http://&lt;host&gt;:11434</code></div>`;
     }
     renderLlmScope();
+    // ── 그림 보고 말하기 단계 프롬프트(역할·단계별·규칙) ──
+    const picDefs = st.pic_defaults || { role: "", rules: "", levels: {} };
+    const renderPicLevels = () => {
+      const count = Math.max(1, Math.min(20, parseInt($("#setPicCount").value, 10) || 5));
+      const prompts = st.pic_level_prompts || {};
+      $("#setPicLevels").innerHTML = Array.from({ length: Math.max(10, count) }, (_, i) => i + 1).map((l) => {
+        const used = l <= count;
+        const val = prompts[l] !== undefined ? prompts[l] : (prompts[String(l)] || "");
+        return `<div class="row" style="margin-top:6px;${used ? "" : "opacity:.55"}"><span class="muted" style="width:110px">${l}단계${used ? "" : " (미사용)"}</span>
+          <textarea data-piclv="${l}" class="grow" rows="3" placeholder="${l}단계 프롬프트 — 비어 있으면 기본 설명 사용">${esc(val)}</textarea></div>`;
+      }).join("");
+    };
+    renderPicLevels();
+    $("#setPicCount").onchange = renderPicLevels;
+    $("#setPicAdd").onclick = () => {
+      const i = $("#setPicCount");
+      i.value = Math.min(20, (parseInt(i.value, 10) || 5) + 1);
+      renderPicLevels();
+    };
+    $("#setPicReset").onclick = () => {
+      $("#setPicRole").value = picDefs.role || "";
+      $("#setPicRules").value = picDefs.rules || "";
+      $("#setPicCount").value = 5;
+      renderPicLevels();
+      const defs = picDefs.levels || {};
+      document.querySelectorAll("#setPicLevels textarea").forEach((t) => {
+        const k = t.dataset.piclv;
+        t.value = defs[k] !== undefined ? defs[k] : (defs[String(k)] || "");
+      });
+    };
     // ── 공통 [설정 저장] — 영어 탭의 모든 입력을 한 번에 저장 ──
     $("#setSave").onclick = async () => {
       const pl = {};
@@ -168,6 +247,13 @@ export async function viewSettings() {
       pl.en_tts_voice = $("#setVoice").value;
       pl.en_tts_rate = parseFloat($("#setTtsRate").value);
       pl.en_wrap_pages = $("#setWrap").checked ? 1 : 0;
+      // 그림 보고 말하기 단계 프롬프트(사용 단계 수·역할·단계별·규칙)
+      pl.pic_level_count = parseInt($("#setPicCount").value, 10) || 5;
+      pl.pic_role = $("#setPicRole").value;
+      pl.pic_rules = $("#setPicRules").value;
+      const pprompts = {};
+      document.querySelectorAll("#setPicLevels textarea").forEach((t) => { pprompts[t.dataset.piclv] = t.value; });
+      pl.pic_level_prompts = pprompts;
       // LLM(현재 용도 탭의 1·2·3순위)
       const post = llmScope === "common" ? "" : "_" + llmScope;
       for (const n of [1, 2, 3]) {

@@ -1,5 +1,7 @@
 // ── 모듈 6: 영어 — 자료관리 서브탭(시리즈/책/페이지 업로드·트리·OCR·AI 단계) ──
-import { API, $, api, esc, lightbox, patch, post, upload } from "./core.js";
+import { API, $, api, esc, lightbox, patch, post, upload, _cfg } from "./core.js";
+
+const picN = () => Math.max(1, Number(_cfg.pic_level_count) || 5);   // 사용 단계 수(설정→영어)
 
 let ENMANKIND = "read";   // 자료관리: read(따라 읽기) / picture(그림 보고 말하기)
 let ENMTREE = {};          // 자료관리 트리 펼침(기본 접힘)
@@ -78,7 +80,7 @@ export async function enManage() {
         <input type="file" id="enPFiles" accept="image/*" multiple>
         <button class="primary" id="enPAdd">${isPic ? "+ 그림 추가" : "+ 페이지(그림) 추가"}</button>
         ${isPic ? `<label class="tag"><input type="checkbox" id="enPDesc" style="width:auto" checked> AI로 단계별 미리 읽어주기</label>` : `<label class="tag"><input type="checkbox" id="enPOcr" style="width:auto" checked> OCR → 번역 → TTS 자동</label>`}</div>
-      <div class="muted" style="margin-top:4px">여러 장 선택 시 <b>파일명 순서</b>대로 추가됩니다.${isPic ? " 체크하면 업로드 직후 <b>1~5단계 AI 설명</b>을 만들어 저장합니다." : " 체크하면 업로드 직후 <b>OCR(영어 추출) → 번역 → TTS</b>를 자동 실행합니다."}</div>
+      <div class="muted" style="margin-top:4px">여러 장 선택 시 <b>파일명 순서</b>대로 추가됩니다.${isPic ? ` 체크하면 업로드 직후 <b>1~${picN()}단계 AI 설명</b>을 만들어 저장합니다.` : " 체크하면 업로드 직후 <b>OCR(영어 추출) → 번역 → TTS</b>를 자동 실행합니다."}</div>
       <div id="enPStatus" class="muted" style="margin-top:4px"></div>
       <div style="margin-top:8px">${pgs.map((pg) => `<div class="row" style="align-items:center;padding:2px 0">
         <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:44px;height:44px;object-fit:cover;border-radius:6px" onerror="this.style.visibility='hidden'">
@@ -141,7 +143,7 @@ export async function enManage() {
           if (isPic && on) {
             const lv = (await api(`/english/pages/${pg.id}/levels`)).levels || [];
             const byL = {}; lv.forEach((x) => byL[x.level] = x);
-            for (let l = 1; l <= 5; l++) {
+            for (let l = 1; l <= picN(); l++) {
               const d = byL[l];
               const txt = d && d.text_en ? esc(String(d.text_en).replace(/\s+/g, " ").slice(0, 50)) : "(없음)";
               rows.push(`<div style="margin-left:54px;display:flex;align-items:center;gap:6px;padding:1px 0;font-size:13px">
@@ -155,8 +157,8 @@ export async function enManage() {
     }
     box.innerHTML = `<h3>🗂 시리즈 / 책 / 페이지</h3>${rows.join("") || "<div class='muted'>자료가 없습니다.</div>"}
       ${isPic ? `<div class="row" style="margin-top:8px">
-        <button class="primary" id="enTreeAI" ${selPage ? "" : "disabled"}>🔊 AI로 읽어주기 (1~5단계)</button>
-        <span class="muted" id="enTreeMsg">${selPage ? "선택한 페이지의 1~5단계를 만들어 저장합니다." : "아래에서 페이지를 먼저 선택하세요."}</span></div>`
+        <button class="primary" id="enTreeAI" ${selPage ? "" : "disabled"}>🔊 AI로 읽어주기 (1~${picN()}단계)</button>
+        <span class="muted" id="enTreeMsg">${selPage ? `선택한 페이지의 1~${picN()}단계를 만들어 저장합니다.` : "아래에서 페이지를 먼저 선택하세요."}</span></div>`
       : `<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
         <label class="tag"><input type="checkbox" id="enSelAll" style="width:auto"> 전체선택</label>
         <span class="muted" id="enSelCount"></span>
@@ -240,11 +242,11 @@ export async function enManage() {
       if (!selPage) return;
       const msg = box.querySelector("#enTreeMsg");
       aiBtn.disabled = true;
-      msg.textContent = isPic ? "AI가 1~5단계를 만드는 중… (순차 처리)" : "OCR · 번역 · TTS 처리 중…";
+      msg.textContent = isPic ? `AI가 1~${picN()}단계를 만드는 중… (순차 처리)` : "OCR · 번역 · TTS 처리 중…";
       try {
         const url = isPic ? `/english/pages/${selPage}/describe-all` : `/english/pages/${selPage}/process?force=true`;
         const r = await api(url, { method: "POST" });
-        msg.textContent = isPic ? `완료: ${r.done}/5단계 저장됨` : "완료: OCR·번역·TTS 처리됨";
+        msg.textContent = isPic ? `완료: ${r.done}/${picN()}단계 저장됨` : "완료: OCR·번역·TTS 처리됨";
       } catch (e) { msg.textContent = "실패: " + (e.message || ""); }
       aiBtn.disabled = false;
       renderBookPages(); renderTree();

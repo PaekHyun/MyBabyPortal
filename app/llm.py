@@ -238,7 +238,7 @@ def describe_picture(base: str, level: int, image_path: str | None = None) -> di
     """그림을 **비전 모델에 직접 보내** 단계별 영어 설명 + 한국어 번역.
 
     OCR 텍스트 폴백은 쓰지 않는다(그림 모드는 이미지가 있어야 동작).
-    level 1=아주 간단 ~ 5=아주 자세. {ok,text_en,text_ko} 또는 {ok:False,reason}.
+    단계 프롬프트는 설정에서 조합(역할 + 단계별 지침 + 공통 규칙). {ok,text_en,text_ko} 또는 {ok:False,reason}.
     """
     if not image_path:
         print("[describe] 이미지 없음 → 단계 생성 불가")
@@ -247,14 +247,8 @@ def describe_picture(base: str, level: int, image_path: str | None = None) -> di
         c0 = llm_config()
         print(f"[describe] LLM 미설정/불가(engine={c0['engine'] or 'none'}) → 단계 생성 건너뜀")
         return {"ok": False, "reason": "no_llm"}
-    pretty = {1: "one very short phrase (2-4 words)",
-              2: "a short phrase of about 5-6 words",
-              3: "one short simple sentence",
-              4: "one clear sentence",
-              5: "two short sentences with a little detail"}
-    sys = ("You are an English teacher for a young child. Look at the PICTURE and describe it in English "
-           "at the requested level. Return ONLY compact JSON: {\"text_en\":\"...\",\"text_ko\":\"...\"} "
-           f"(text_ko = natural Korean translation). Target level {level}: {pretty.get(level, pretty[3])}.")
+    from . import settings as _st   # settings→llm 최상위 상호-import 회피 → 함수 내부 import
+    sys = _st.picture_prompt(level)   # 역할 + 단계별 지침 + 공통 규칙(설정→영어→그림 단계 프롬프트)
     try:
         data = _extract_json(_call(sys, "Describe this picture.", "picture", image_path=image_path))
         print(f"[describe] level={level} OK (vision)")

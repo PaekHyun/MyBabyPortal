@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 
 from fastapi import APIRouter, HTTPException
 
@@ -102,6 +103,82 @@ def en_ko_font_size() -> int:
     return max(14, min(40, v))
 
 
+# ── 그림 보고 말하기(describe_picture) — 단계 프롬프트 설정 ──────────────────────
+# 역할 + 단계별 지침 + 공통 규칙을 조합해 시스템 프롬프트를 만든다(설정→영어→그림 단계 프롬프트).
+# 6~10단계는 기본 미사용 — 프롬프트를 채우고 "사용 단계 수"를 올리면 사용한다.
+PIC_ROLE_DEFAULT = ("You are an English teacher for children aged 4–7 who are learning English "
+                    "as a second language. Analyze the provided image and generate one English "
+                    "sentence for the requested proficiency level.")
+PIC_RULES_DEFAULT = ("- Use grammatically correct English.\n"
+                     "- Use natural, child-friendly expressions.\n"
+                     "- Only describe information visible in the image.\n"
+                     "- Do not invent details.\n"
+                     "- Avoid difficult or uncommon vocabulary.\n"
+                     "- Generate varied sentences at each level.\n"
+                     "- Return the results in JSON format.")
+PIC_LEVEL_DEFAULTS = {
+    1: "Level 1:\n- 3–5 words per sentence\n- Basic vocabulary\n- Simple subject and verb structures",
+    2: "Level 2:\n- 5–8 words per sentence\n- Add objects, colors, or people",
+    3: "Level 3:\n- 7–12 words per sentence\n- Add locations and descriptive details",
+    4: "Level 4:\n- 10–15 words per sentence\n- Combine actions using simple conjunctions",
+    5: "Level 5:\n- 12–20 words per sentence\n- Use more varied sentence structures",
+}
+# 단계 프롬프트가 비어 있을 때의 폴백(과거 기본 설명)
+PIC_LEGACY = {1: "one very short phrase (2-4 words)", 2: "a short phrase of about 5-6 words",
+              3: "one short simple sentence", 4: "one clear sentence",
+              5: "two short sentences with a little detail"}
+
+
+def pic_role() -> str:
+    return (_get("pic_role") or "").strip() or PIC_ROLE_DEFAULT
+
+
+def pic_rules() -> str:
+    return (_get("pic_rules") or "").strip() or PIC_RULES_DEFAULT
+
+
+def pic_level_count() -> int:
+    """사용 단계 수(1~20, 기본 5) — 생성할 단계 수 + 학습 화면 단계 옵션."""
+    try:
+        v = int(float(_get("pic_level_count") or 5))
+    except Exception:  # noqa: BLE001
+        v = 5
+    return max(1, min(20, v))
+
+
+def pic_level_prompts() -> dict:
+    """단계별 프롬프트 dict {"1": "...", …} (1~20단계). 1~5는 기본값, 6~는 비어 있음(추후 작성)."""
+    out = {str(i): "" for i in range(1, 21)}
+    out.update({str(k): v for k, v in PIC_LEVEL_DEFAULTS.items()})
+    raw = _get("pic_level_prompts")
+    if raw:
+        try:
+            val = json.loads(raw)
+            if isinstance(val, dict):
+                for k, v in val.items():
+                    try:
+                        n = int(k)
+                    except Exception:  # noqa: BLE001
+                        continue
+                    if 1 <= n <= 20 and isinstance(v, str):
+                        out[str(n)] = v
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+def picture_prompt(level: int) -> str:
+    """그림 설명 시스템 프롬프트: 역할 + 단계별 지침 + 공통 규칙 + JSON 출력 지시."""
+    spec = (pic_level_prompts().get(str(level)) or "").strip()
+    if not spec:
+        spec = PIC_LEGACY.get(level, f"Level {level}: one natural English sentence at this level's difficulty")
+    return (f"{pic_role()}\n\n"
+            f"Target: Level {level} — one English sentence.\n{spec}\n\n"
+            f"{pic_rules()}\n\n"
+            'Return ONLY compact JSON: {"text_en": "...", "text_ko": "..."} '
+            "(text_ko = natural Korean translation of text_en). No other text.")
+
+
 # ── 영어 음성(말하기 평가) 설정 ──────────────────
 def english_pron_engine() -> str:
     """발음평가 엔진: 'none' | 'azure'(Azure Speech·월 5시간 무료).
@@ -178,7 +255,12 @@ def get_settings():
             "llm_base_url3": llm._stage_cfg(3)["base_url"], "llm_model3": llm._stage_cfg(3)["model"],
             **_llm_scope_view("read"), **_llm_scope_view("picture"),
             "llm_available": llm.is_available(),
-            "ocr_paddle": _has("paddleocr")}
+            "ocr_paddle": _has("paddleocr"),
+            "pic_level_count": pic_level_count(),
+            "pic_role": pic_role(), "pic_rules": pic_rules(),
+            "pic_level_prompts": pic_level_prompts(),
+            "pic_defaults": {"role": PIC_ROLE_DEFAULT, "rules": PIC_RULES_DEFAULT,
+                             "levels": {str(k): v for k, v in PIC_LEVEL_DEFAULTS.items()}}}
 
 
 @router.put("")
@@ -281,4 +363,88 @@ def update_settings(payload: dict):
         _set("english_speaking_enabled", "1" if want else "0")
         changed["english_speaking_enabled"] = bool(want)
 
+    # 영어 — 그림 보고 말하기 단계 프롬프트(사용 단계 수·역할·규칙·단계별)
+    if "pic_level_count" in payload:
+        try:
+            v = int(float(payload["pic_level_count"]))
+        except Exception:  # noqa: BLE001
+            raise HTTPException(400, "단계 수가 올바르지 않습니다")
+        v = max(1, min(20, v))
+        _set("pic_level_count", str(v)); changed["pic_level_count"] = v
+    if "pic_role" in payload:
+        _set("pic_role", str(payload["pic_role"] or "").strip()); changed["pic_role"] = True
+    if "pic_rules" in payload:
+        _set("pic_rules", str(payload["pic_rules"] or "").strip()); changed["pic_rules"] = True
+    if "pic_level_prompts" in payload:
+        val = payload["pic_level_prompts"]
+        if not isinstance(val, dict):
+            raise HTTPException(400, "단계 프롬프트는 {단계번호: 텍스트} 형태여야 합니다")
+        clean = {}
+        for k, v in val.items():
+            try:
+                n = int(k)
+            except Exception:  # noqa: BLE001
+                continue
+            if 1 <= n <= 20:
+                clean[str(n)] = str(v or "")
+        _set("pic_level_prompts", json.dumps(clean, ensure_ascii=False))
+        changed["pic_level_prompts"] = True
+
     return {"ok": True, "changed": changed}
+
+
+_SECRET_HINTS = ("api_key",)
+
+
+def _is_secret(key: str) -> bool:
+    """내보내기/불러오기에서 제외할 비밀값 키인가(API 키)."""
+    return any(h in key for h in _SECRET_HINTS) or key.endswith("_key")
+
+
+@router.get("/export")
+def export_settings():
+    """설정을 JSON으로 내보낸다 — 다른 PC 이관용. 비밀값(API 키)은 제외."""
+    bool_keys = {"en_wrap_pages", "english_speaking_enabled"}
+    json_keys = {"board_authors", "pic_level_prompts"}
+    out: dict = {}
+    for r in db.query("SELECT key, value FROM settings ORDER BY key"):
+        k, v = r["key"], r["value"]
+        if _is_secret(k):
+            continue
+        if k in bool_keys:
+            out[k] = v == "1"
+        elif k in json_keys:
+            try:
+                out[k] = json.loads(v)
+            except Exception:  # noqa: BLE001
+                out[k] = v
+        else:
+            out[k] = v
+    out["sync_minutes"] = sync_minutes()      # google_calendar.json 에 저장된 값
+    return {"app": "MyBabyPortal", "export_version": 1,
+            "exported_at": datetime.now().isoformat(timespec="seconds"),
+            "settings": out}
+
+
+@router.post("/import")
+def import_settings(payload: dict):
+    """설정 JSON(내보내기 형식)을 불러온다. 키별로 적용 — 실패한 키는 모아서 리포트."""
+    src = payload.get("settings") if isinstance(payload, dict) and isinstance(payload.get("settings"), dict) else payload
+    if not isinstance(src, dict):
+        raise HTTPException(400, "불러오기 형식이 올바르지 않습니다(JSON 객체 필요)")
+    applied: list = []
+    failed: list = []
+    for k, v in src.items():
+        if k in ("app", "export_version", "exported_at"):
+            continue
+        if _is_secret(k):
+            failed.append({"key": k, "error": "비밀값(API 키)은 제외됩니다 — 설정 화면에서 입력하거나 secrets 파일 복사"})
+            continue
+        try:
+            update_settings({k: v})
+            applied.append(k)
+        except HTTPException as e:
+            failed.append({"key": k, "error": str(e.detail)})
+        except Exception as e:  # noqa: BLE001
+            failed.append({"key": k, "error": str(e)[:100]})
+    return {"ok": True, "applied": len(applied), "applied_keys": applied, "failed": failed}
