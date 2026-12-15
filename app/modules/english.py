@@ -225,18 +225,15 @@ def create_page(payload: dict):
     return {"id": pid}
 
 
-def _gen_level(page_id: int, level: int, step: str = "all") -> dict | None:
-    """한 단계 생성·저장(캐시 재사용). step: all(텍스트+mp3) | text(텍스트만) | tts(기존 텍스트로 mp3 재합성)."""
+def _gen_level(page_id: int, level: int, step: str = "all", force: bool = False) -> dict | None:
+    """한 단계 생성·저장. step: all(텍스트+mp3) | text(텍스트만) | tts(기존 텍스트로 mp3 재합성).
+    force=True: 이미 있는 단계도 다시 생성해 덮어씀(tts는 원래 재합성이라 영향 없음). 실패 시 기존 값 유지."""
     row = db.query_one("SELECT * FROM english_pages WHERE id=?", (page_id,))
     if not row:
         return None
     cached = db.query_one("SELECT * FROM english_phrase_cache WHERE page_id=? AND level=?", (page_id, level))
-    if cached and cached["text_en"]:
-        txt_en, txt_ko, audio = cached["text_en"], cached["text_ko"], cached["audio_path"]
-        cached_flag = True
-    elif step == "tts":
-        return {"level": level, "ok": False, "reason": "단계 텍스트 없음 — '글자로 읽어주기' 먼저 실행"}
-    else:
+    has_cached_text = bool(cached and cached["text_en"])
+    if step in ("all", "text") and (force or not has_cached_text):
         img_abs = None
         if row["image_path"]:
             try:
@@ -253,6 +250,11 @@ def _gen_level(page_id: int, level: int, step: str = "all") -> dict | None:
                       "text_ko=excluded.text_ko",
                       (page_id, level, txt_en, txt_ko, utils.now_iso()))
             c.execute("UPDATE english_pages SET text_en=?, text_ko=? WHERE id=?", (txt_en, txt_ko, page_id))
+    elif has_cached_text:
+        txt_en, txt_ko, audio = cached["text_en"], cached["text_ko"], cached["audio_path"]
+        cached_flag = True
+    else:
+        return {"level": level, "ok": False, "reason": "단계 텍스트 없음 — '글자로 읽어주기' 먼저 실행"}
     # ── 단계별 TTS mp3 생성 — 따라읽기와 동일 기준속도(en_tts_rate). tts step: 기존 mp3 있어도 재합성 ──
     if step != "text" and txt_en and (step == "tts" or not audio):
         bk = db.query_one("SELECT series_id, kind FROM english_books WHERE id=?", (row["book_id"],))
@@ -265,26 +267,32 @@ def _gen_level(page_id: int, level: int, step: str = "all") -> dict | None:
                 c.execute("UPDATE english_phrase_cache SET audio_path=? WHERE page_id=? AND level=?",
                           (meta["rel_path"], page_id, level))
             audio = meta["rel_path"]
+        elif force and not audio:
+            # force로 텍스트가 새로 만들어졌는데 합성 실패 → 오래된 mp3는 새 텍스트와 불일치 → 비운다
+            with db.tx() as c:
+                c.execute("UPDATE english_phrase_cache SET audio_path=NULL WHERE page_id=? AND level=?",
+                          (page_id, level))
     return {"level": level, "text_en": txt_en, "text_ko": txt_ko, "audio": bool(audio), "cached": cached_flag}
 
 
-def _gen_levels(page_id: int, levels=None, step: str = "all") -> list:
+def _gen_levels(page_id: int, levels=None, step: str = "all", force: bool = False) -> list:
     """단계별 생성. levels=None → 설정된 사용 단계 수만큼(설정→영어→그림 단계 프롬프트)."""
     if levels is None:
         levels = range(1, settings.pic_level_count() + 1)
-    return [x for x in (_gen_level(page_id, lv, step) for lv in levels) if x]
+    return [x for x in (_gen_level(page_id, lv, step, force) for lv in levels) if x]
 
 
 @router.post("/pages/{pid}/describe-all")
-def describe_all(pid: int, step: str = "all"):
-    """AI로 읽어주기: step=all(통합 텍스트+mp3) | text(글자만) | tts(기존 텍스트로 mp3 재합성)."""
+def describe_all(pid: int, step: str = "all", force: bool = False):
+    """AI로 읽어주기: step=all(통합 텍스트+mp3) | text(글자만) | tts(기존 텍스트로 mp3 재합성).
+    force=true: 이미 있는 단계도 다시 생성해 덮어쓰기(LLM/TTS 실패 시 기존 값 유지)."""
     if not db.query_one("SELECT id FROM english_pages WHERE id=?", (pid,)):
         raise HTTPException(404, "page not found")
     step = step if step in ("all", "text", "tts") else "all"
-    out = _gen_levels(pid, step=step)
+    out = _gen_levels(pid, step=step, force=force)
     ok = sum(1 for x in out if x.get("text_en"))
     aud = sum(1 for x in out if x.get("audio"))
-    return {"ok": True, "step": step, "levels": out, "done": ok, "audio": aud}
+    return {"ok": True, "step": step, "force": force, "levels": out, "done": ok, "audio": aud}
 
 
 def _tts_voice_name() -> str:
