@@ -40,9 +40,14 @@ def _key_dates_upcoming(days: int = 366, limit: int = 12):
 @router.get("/widgets")
 def widgets():
     today = utils.now_iso()[:10]
+    # 다가오는 일정 = 오늘~미래. 종일 일정은 구글의 배타적 종료일(end=종료일+1)을 하루 보정해야
+    # '어제 종료'된 일정까지 들어오는 문제(calendar.js coversDate와 동일 규칙)가 없다.
     events = [dict(r) for r in db.query(
         "SELECT * FROM calendar_events WHERE status!='cancelled' "
-        "AND (start_at IS NULL OR substr(COALESCE(NULLIF(end_at,''),start_at),1,10)>=?) "
+        "AND (start_at IS NULL OR CASE "
+        "  WHEN is_all_day=1 AND COALESCE(end_at,'')!='' AND substr(end_at,1,10)>substr(start_at,1,10) "
+        "  THEN date(end_at,'-1 day') "
+        "  ELSE substr(COALESCE(NULLIF(end_at,''),start_at),1,10) END >= ?) "
         "ORDER BY start_at LIMIT 5", (today,))]
     kid = [dict(r) for r in db.query(
         "SELECT * FROM diary_kid_entries WHERE deleted_at IS NULL ORDER BY diary_date DESC LIMIT 3")]
