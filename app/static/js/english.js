@@ -144,7 +144,9 @@ async function enPages(st) {
   $("#enPlayBtn").onclick = async () => {
     const base = Number(_cfg.en_tts_rate) > 0 ? Number(_cfg.en_tts_rate) : 1.25;  // 기준속도(mp3 생성)
     const sel = parseFloat($("#enRate").value) || 1;   // 화면 표시 속도(기본 1.0×)
-    const playRate = sel / base;                        // mp3 재생 배속 = 선택/기준
+    // TTS 자연속도가 빨라 → 1.0× = 자연속도의 75%(25% 느림). 다른 옵션도 같은 비율(×0.75) 적용.
+    const eff = sel * 0.75;                             // 체감 속도(TTS 자연속도 대비 배율)
+    const playRate = eff / base;                        // mp3 재생 배속 = 체감/기준(mp3는 기준× 자연)
     const voice = _cfg.en_tts_voice === "male" ? "male" : "female";
     if (ENMODE === "picture") {
       const d = await getPictureDesc(p.id, ENLEVEL);   // 캐시/생성
@@ -155,14 +157,14 @@ async function enPages(st) {
         const la = new Audio(`${API}/english/pages/${p.id}/audio-level/${ENLEVEL}?t=${Date.now()}`);
         la.playbackRate = playRate;
         window._enAudio = la;
-        la.play().catch(() => speakText(d.text_en, sel, voice));  // 단계 mp3 없으면 브라우저 TTS
+        la.play().catch(() => speakText(d.text_en, eff, voice));  // 단계 mp3 없으면 브라우저 TTS(같은 체감 속도)
         return;
       }
     }
     const a = new Audio(`${API}/english/pages/${p.id}/audio`);
     a.playbackRate = playRate;
     window._enAudio = a;
-    a.play().catch(() => speakText(p.ocr_text || "", sel, voice));
+    a.play().catch(() => speakText(p.ocr_text || "", eff, voice));
   };
   if ($("#enStopBtn")) $("#enStopBtn").onclick = () => {
     try { if (window._enAudio) { window._enAudio.pause(); window._enAudio.currentTime = 0; } } catch (e) {}
