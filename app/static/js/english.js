@@ -75,18 +75,18 @@ async function enPages(st) {
     const bs = books.books.filter((b) => b.series_id === s.id).sort((x, y) => (x.name || "").localeCompare(y.name || ""));
     if (!bs.length) return "";
     const open = ENPLAYERS[s.id] !== false;
-    return `<div style="margin-top:4px"><button class="ghost" data-src="${s.id}" style="padding:2px 4px">${open ? "▾" : "▸"} 📚 ${esc(s.name)}</button>` +
+    return `<div style="margin-top:4px"><button class="ghost" data-src="${s.id}" style="padding:2px 4px;text-align:left;overflow-wrap:anywhere">${open ? "▾" : "▸"} 📚 ${esc(s.name)}</button>` +
       (open ? bs.map((b) => {
         const bo = ENBOOKOPEN[b.id] === true;
         const bpages = list.filter((x) => x.book_id === b.id).sort((a, z) => (a.page_no || 0) - (z.page_no || 0));
-        return `<div style="margin-left:10px"><button class="ghost" data-book="${b.id}" style="padding:1px 4px">${bo ? "▾" : "▸"} 📕 ${esc(b.name)}</button>` +
+        return `<div style="margin-left:10px"><button class="ghost" data-book="${b.id}" style="padding:1px 4px;text-align:left;overflow-wrap:anywhere">${bo ? "▾" : "▸"} 📕 ${esc(b.name)}</button>` +
           (bo ? bpages.map((pg) => `<div style="margin-left:12px;display:flex;align-items:center;gap:6px;padding:1px 0">
             <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:34px;height:26px;object-fit:cover;border-radius:4px" onerror="this.style.visibility='hidden'">
             <button class="ghost" data-go="${pg.id}" style="padding:1px 4px;text-align:left">${esc(pg.orig_name || ("p" + (pg.page_no || "")))}</button></div>`).join("") : "") + `</div>`;
       }).join("") : "") + `</div>`;
   }).join("");
   body.innerHTML = `
-    <div class="grid" style="grid-template-columns:1fr 240px;gap:12px">
+    <div class="grid" style="grid-template-columns:1fr 320px;gap:12px">
       <div>
         <div class="card" style="margin-bottom:12px">
           <div class="row" style="justify-content:space-between">
@@ -217,8 +217,8 @@ async function enVocab(st) {
   const keys = Object.keys(groups).sort();
   const tree = keys.map((k) => {
     const open = ENVOPEN[k] === true;   // 기본 접힘
-    return `<div style="margin-top:4px"><button class="ghost" data-vgrp="${k}" style="padding:2px 4px">${open ? "▾" : "▸"} ${esc(k)} <span class="muted">(${groups[k].length})</span></button>` +
-      (open ? groups[k].slice().sort((a, b) => (a.word || "").localeCompare(b.word || "")).map((w) => `<div style="margin-left:12px"><button class="ghost" data-vocab="${w.id}" style="padding:1px 4px;${ENVSEL === w.id ? "color:var(--accent)" : ""}">${esc(w.word)}</button></div>`).join("") : "") + `</div>`;
+    return `<div style="margin-top:4px"><button class="ghost" data-vgrp="${k}" style="padding:2px 4px;text-align:left;overflow-wrap:anywhere">${open ? "▾" : "▸"} ${esc(k)} <span class="muted">(${groups[k].length})</span></button>` +
+      (open ? groups[k].slice().sort((a, b) => (a.word || "").localeCompare(b.word || "")).map((w) => `<div style="margin-left:12px"><button class="ghost" data-vocab="${w.id}" style="padding:1px 4px;text-align:left;overflow-wrap:anywhere;${ENVSEL === w.id ? "color:var(--accent)" : ""}">${esc(w.word)}</button></div>`).join("") : "") + `</div>`;
   }).join("") || "<div class='muted'>저장한 단어가 없습니다.</div>";
   body.innerHTML = `
     <div class="grid" style="grid-template-columns:1fr 240px;gap:12px">
