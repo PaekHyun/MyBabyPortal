@@ -40,11 +40,19 @@ export async function enManage() {
     <div class="card" style="margin-top:12px" id="enManTree"></div>`;
 
   $("#enManKind").onchange = (ev) => { ENMANKIND = ev.target.value; ENMSEL = {}; enManage(); };
-  $("#enSeriesAdd").onclick = async () => { const n = $("#enSeries").value.trim(); if (!n) return; await post("/english/series", { name: n, kind }); enManage(); };
+  $("#enSeriesAdd").onclick = async () => {
+    const n = $("#enSeries").value.trim();
+    if (!n) { alert("시리즈 이름을 입력하세요"); return; }
+    try { await post("/english/series", { name: n, kind }); }
+    catch (e) { alert(e.message || "시리즈 추가 실패"); return; }
+    enManage();
+  };
   $("#enBookAdd").onclick = async () => {
-    const name = $("#enBook").value.trim(); if (!name) return;
+    const name = $("#enBook").value.trim();
+    if (!name) { alert("책 이름을 입력하세요"); return; }
     const sid = $("#enBookSeries").value; if (!sid) { alert("시리즈를 먼저 추가하세요"); return; }
-    await post("/english/books", { series_id: parseInt(sid, 10), name, kind });
+    try { await post("/english/books", { series_id: parseInt(sid, 10), name, kind }); }
+    catch (e) { alert(e.message || "책 추가 실패"); return; }
     enManage();
   };
   // 시리즈/책 이름 수정: ✏ → 인라인 입력(저장→PATCH, 취소/ESC→다시 렌더)

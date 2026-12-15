@@ -28,9 +28,15 @@ def list_series(kind: str | None = None):
 
 @router.post("/series")
 def create_series(payload: dict):
+    """시리즈 추가 — 빈 이름·같은 kind 내 중복 이름은 400으로 차단."""
     kind = str(payload.get("kind") or "read").lower()
+    name = str(payload.get("name") or "").strip()
+    if not name:
+        raise HTTPException(400, "이름을 입력하세요")
+    if db.query_one("SELECT id FROM english_series WHERE name=? AND COALESCE(kind,'read')=?", (name, kind)):
+        raise HTTPException(400, f"'{name}' 시리즈는 이미 있어요")
     with db.tx() as c:
-        cur = c.execute("INSERT INTO english_series(name, kind) VALUES (?,?)", (payload.get("name", ""), kind))
+        cur = c.execute("INSERT INTO english_series(name, kind) VALUES (?,?)", (name, kind))
         return {"id": cur.lastrowid}
 
 
@@ -95,20 +101,40 @@ def list_books(series_id: int | None = None, kind: str | None = None):
 
 @router.post("/books")
 def create_book(payload: dict):
+    """책 추가 — 빈 이름·같은 시리즈 내 중복 이름·없는 시리즈는 400으로 차단."""
+    name = str(payload.get("name") or "").strip()
+    if not name:
+        raise HTTPException(400, "이름을 입력하세요")
+    raw_sid = payload.get("series_id")
+    if raw_sid is None:
+        raise HTTPException(400, "시리즈를 선택하세요")
+    try:
+        sid = int(raw_sid)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "시리즈를 선택하세요")
+    if not db.query_one("SELECT id FROM english_series WHERE id=?", (sid,)):
+        raise HTTPException(400, "시리즈가 없습니다 — 시리즈를 먼저 추가하세요")
+    if db.query_one("SELECT id FROM english_books WHERE series_id=? AND name=?", (sid, name)):
+        raise HTTPException(400, f"'{name}' 책은 같은 시리즈에 이미 있어요")
+    kind = str(payload.get("kind") or "read").lower()
     with db.tx() as c:
         cur = c.execute("INSERT INTO english_books(series_id, name, kind) VALUES (?,?,?)",
-                        (payload.get("series_id"), payload.get("name", ""), payload.get("kind", "read")))
+                        (sid, name, kind))
         return {"id": cur.lastrowid}
 
 
 @router.patch("/books/{book_id}")
 def rename_book(book_id: int, payload: dict):
-    """책 이름 수정."""
+    """책 이름 수정 — 같은 시리즈 내 중복 이름은 400(자기 자신으로의 변경은 허용)."""
     name = str(payload.get("name") or "").strip()
     if not name:
         raise HTTPException(400, "이름을 입력하세요")
-    if not db.query_one("SELECT id FROM english_books WHERE id=?", (book_id,)):
+    row = db.query_one("SELECT series_id FROM english_books WHERE id=?", (book_id,))
+    if not row:
         raise HTTPException(404, "book not found")
+    if db.query_one("SELECT id FROM english_books WHERE series_id=? AND name=? AND id<>?",
+                    (row["series_id"], name, book_id)):
+        raise HTTPException(400, f"'{name}' 책은 같은 시리즈에 이미 있어요")
     with db.tx() as c:
         c.execute("UPDATE english_books SET name=? WHERE id=?", (name, book_id))
     return {"ok": True}
@@ -116,12 +142,16 @@ def rename_book(book_id: int, payload: dict):
 
 @router.patch("/series/{sid}")
 def rename_series(sid: int, payload: dict):
-    """시리즈 이름 수정."""
+    """시리즈 이름 수정 — 같은 kind 내 중복 이름은 400(자기 자신으로의 변경은 허용)."""
     name = str(payload.get("name") or "").strip()
     if not name:
         raise HTTPException(400, "이름을 입력하세요")
-    if not db.query_one("SELECT id FROM english_series WHERE id=?", (sid,)):
+    row = db.query_one("SELECT kind FROM english_series WHERE id=?", (sid,))
+    if not row:
         raise HTTPException(404, "series not found")
+    if db.query_one("SELECT id FROM english_series WHERE name=? AND COALESCE(kind,'read')=? AND id<>?",
+                    (name, row["kind"] or "read", sid)):
+        raise HTTPException(400, f"'{name}' 시리즈는 이미 있어요")
     with db.tx() as c:
         c.execute("UPDATE english_series SET name=? WHERE id=?", (name, sid))
     return {"ok": True}

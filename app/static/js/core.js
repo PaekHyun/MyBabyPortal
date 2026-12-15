@@ -15,7 +15,13 @@ export const fmtWhen = (s) => {
 };
 export async function api(path, opts) {
   const r = await fetch(API + path, opts);
-  if (!r.ok) throw new Error((await r.text()).slice(0, 200));
+  if (!r.ok) {
+    // 에러 본문에서 detail 추출 (원문 JSON이 화면에 노출되지 않게)
+    const t = await r.text();
+    let msg = t.slice(0, 200);
+    try { const j = JSON.parse(t); if (j && j.detail) msg = String(j.detail).slice(0, 200); } catch { /* 원문 유지 */ }
+    throw new Error(msg);
+  }
   return r.headers.get("content-type")?.includes("json") ? r.json() : r;
 }
 export async function post(path, body) {
