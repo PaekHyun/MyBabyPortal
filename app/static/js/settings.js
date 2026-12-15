@@ -235,7 +235,9 @@ export async function viewSettings() {
         tabs.appendChild(b);
       }
       const pre = llmScope === "common" ? "" : "llm_" + llmScope + "_";
-      const engKey = (s) => llmScope === "common" ? ("llm_engine" + s) : (pre + "engine" + s);
+      // GET /settings 키명과 일치시켜야 셀렉트가 저장된 엔진을 표시한다(공통 1순위=english_llm_engine, 2·3=llm_engine2/3).
+      // (과거 버그: common 1순위를 'llm_engine'으로 읽어 항상 '없음' 표시 → 저장 시 엔진 소실 위험)
+      const engKey = (s) => llmScope === "common" ? (s === "" ? "english_llm_engine" : "llm_engine" + s) : (pre + "engine" + s);
       const keyKey = (s) => llmScope === "common" ? ("llm_key_set" + s) : (pre + "key_set" + s);
       const mdlKey = (s) => llmScope === "common" ? ("llm_model" + s) : (pre + "model" + s);
       const basKey = (s) => llmScope === "common" ? ("llm_base_url" + s) : (pre + "base_url" + s);
@@ -246,12 +248,44 @@ export async function viewSettings() {
           ${_engSel("setLlmEng" + post + s, st[engKey(s)] || "none")}
           <input id="setLlmKey${post}${s}" type="password" style="width:140px" placeholder="${st[keyKey(s)] ? "키 설정됨" : "API 키"}" />
           <input id="setLlmModel${post}${s}" style="width:120px" placeholder="모델(선택)" value="${esc(st[mdlKey(s)] || "")}" /></div>
-          <div class="row" style="margin-top:4px"><span style="width:56px"></span><input id="setLlmBase${post}${s}" class="grow" placeholder="base_url(선택) 예: http://166.79.26.88:8000/v1" value="${esc(st[basKey(s)] || "")}" /></div>`;
+          <div class="row" style="margin-top:4px"><span style="width:56px"></span><input id="setLlmBase${post}${s}" class="grow" placeholder="base_url(선택) 예: http://166.79.26.88:8000/v1" value="${esc(st[basKey(s)] || "")}" />
+          <button class="ghost" id="setLlmTest${post}${s}" style="margin-left:6px;white-space:nowrap" title="현재 입력값 기준으로 이 순위의 연결을 테스트합니다">🧪 테스트</button></div>
+          <div class="row" style="margin-top:2px"><span style="width:56px"></span><span class="muted" id="setLlmTestRes${post}${s}" style="font-size:12px;word-break:break-all"></span></div>`;
       }).join("");
       const note = llmScope === "common" ? "이 설정은 모든 용도의 기본입니다."
         : ("이 용도만 다른 LLM을 쓰려면 엔진을 고르세요. <b>없음</b>이면 공통을 사용합니다.");
       $("#llmScopeBody").innerHTML = `<div class="muted" style="margin-top:4px">${note}</div>` + rows +
         `<div class="muted" style="margin-top:6px">예시 · 자체 서버(OpenAI 호환): base_url <code>http://166.79.26.88:8000/v1</code>, 키 불필요 · Groq/Gemini: 키만 · Ollama(네이티브): base_url <code>http://&lt;host&gt;:11434</code></div>`;
+      // ── 🧪 슬롯 연결 테스트 — 현재 폼 입력값 기준(키 빈칸 = 저장된 키 사용) ──
+      [1, 2, 3].forEach((n) => {
+        const s = n === 1 ? "" : String(n);
+        const b = $(`#setLlmTest${post}${s}`);
+        if (!b) return;
+        b.onclick = async () => {
+          const res = $(`#setLlmTestRes${post}${s}`);
+          b.disabled = true;
+          if (res) res.textContent = "⏳ 테스트 중…(최대 60초)";
+          try {
+            const r = await api("/settings/test-llm", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                scope: llmScope, rank: n,
+                overrides: {
+                  engine: ($(`#setLlmEng${post}${s}`) || {}).value || "none",
+                  api_key: ($(`#setLlmKey${post}${s}`) || {}).value || "",
+                  model: ($(`#setLlmModel${post}${s}`) || {}).value || "",
+                  base_url: ($(`#setLlmBase${post}${s}`) || {}).value || "",
+                },
+              }),
+            });
+            if (res) res.textContent = r.ok
+              ? `✅ ${r.engine}${r.model ? " · " + r.model : ""} 연결 성공 — ${r.ms}ms${r.vision ? " · 비전(이미지) 테스트" : ""} · 응답: ${String(r.reply || "").slice(0, 40)}${r.note ? " — " + r.note : ""}`
+              : `❌ ${r.reason === "not_configured" ? "엔진 미선택" : r.reason === "no_credentials" ? "API 키 없음" : "호출 실패"}${r.ms ? " — " + r.ms + "ms" : ""} — ${r.detail || ""}${r.note ? " — " + r.note : ""}`;
+          } catch (e) {
+            if (res) res.textContent = "❌ 테스트 요청 실패: " + (e.message || e);
+          } finally { b.disabled = false; }
+        };
+      });
     }
     renderLlmScope();
     // ── 그림 보고 말하기 단계 프롬프트(역할·단계별·규칙) ──

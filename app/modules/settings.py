@@ -524,3 +524,84 @@ def import_settings(payload: dict):
         except Exception as e:  # noqa: BLE001
             failed.append({"key": k, "error": str(e)[:100]})
     return {"ok": True, "applied": len(applied), "applied_keys": applied, "failed": failed}
+
+
+def _llm_test_image() -> str | None:
+    """비전 테스트용 초소형 이미지(64×64 빨강 PNG, 임시 파일). PIL 없으면 None."""
+    try:
+        import os
+        import tempfile
+        from PIL import Image
+        path = os.path.join(tempfile.gettempdir(), "mbp_llm_test.png")
+        Image.new("RGB", (64, 64), (220, 30, 30)).save(path, "PNG")
+        return path
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@router.post("/test-llm")
+def test_llm(payload: dict):
+    """LLM 슬롯(용도 common/read/picture × 순위 1~3) 연결 테스트.
+
+    overrides = 설정 화면의 **현재 입력값**: 엔진이 'none'/빈값이 아니면 적용(저장 안 했어도 테스트됨),
+    api_key는 비어 있지 않을 때만 적용(빈칸 = 저장된 키 사용 — 저장과 동일 의미), model/base_url은 그대로 반영.
+    용도 엔진이 'none'이면 _stage_cfg가 공통 폴백한 실효 설정으로 테스트한다(런타임과 동일 경로).
+    picture 용도는 초소형 이미지를 실제로 보내 **비전**을 검증, 나머지는 텍스트 ping.
+    """
+    import os
+    import time
+    scope = str(payload.get("scope") or "common").lower()
+    try:
+        rank = int(payload.get("rank") or 1)
+    except Exception:  # noqa: BLE001
+        raise HTTPException(400, "순위는 1~3이어야 합니다")
+    if scope not in ("common", "read", "picture") or rank not in (1, 2, 3):
+        raise HTTPException(400, "scope(common/read/picture)·순위(1~3)가 올바르지 않습니다")
+    raw_ov = payload.get("overrides")
+    ov: dict = raw_ov if isinstance(raw_ov, dict) else {}
+    form_eng = str(ov.get("engine") or "").strip().lower()
+    note = ""
+    if form_eng == "none" and scope != "common":
+        # 용도 엔진 'none' → 런타임은 공통 설정을 사용 — 같은 경로로 테스트
+        c = llm._stage_cfg(rank, "common")
+        note = "용도 엔진 'none' → 공통 설정으로 폴백해 테스트"
+    elif form_eng == "none" and scope == "common":
+        c = llm._stage_cfg(rank, scope)
+        c["engine"] = "none"   # 공통 'none' = 미설정(폴백 없음) — 화면 그대로 테스트
+    else:
+        c = llm._stage_cfg(rank, scope)
+        if form_eng:
+            c["engine"] = form_eng
+    if str(ov.get("api_key") or "").strip():
+        c["api_key"] = str(ov["api_key"]).strip()
+    if "model" in ov:
+        c["model"] = str(ov.get("model") or "").strip()
+    if "base_url" in ov:
+        c["base_url"] = str(ov.get("base_url") or "").strip()
+    base = {"scope": scope, "rank": rank, "engine": c["engine"] or "none",
+            "model": c["model"] or "", "note": note}
+    if c["engine"] in ("none", ""):
+        return {**base, "ok": False, "reason": "not_configured",
+                "detail": "엔진 미선택 — 용도 엔진이 'none'이면 공통 설정을 사용(공통 탭에서 테스트)"}
+    if not llm._stage_usable(c):
+        return {**base, "ok": False, "reason": "no_credentials",
+                "detail": "API 키 필요(ollama 또는 base_url 지정 서버는 키 면제)"}
+    img = _llm_test_image() if scope == "picture" else None
+    t0 = time.time()
+    try:
+        if img:
+            out = llm._call_engine(c, "You are a connectivity test. Answer in one word.",
+                                   "What is the dominant color of this image?", image_path=img)
+        else:
+            out = llm._call_engine(c, "You are a connectivity test. Reply with exactly: OK", "ping")
+        return {**base, "ok": True, "ms": int((time.time() - t0) * 1000), "vision": bool(img),
+                "reply": (out or "").strip()[:60]}
+    except Exception as e:  # noqa: BLE001
+        return {**base, "ok": False, "reason": "call_failed", "ms": int((time.time() - t0) * 1000),
+                "vision": bool(img), "detail": f"{type(e).__name__}: {str(e)[:150]}"}
+    finally:
+        if img:
+            try:
+                os.remove(img)
+            except Exception:  # noqa: BLE001
+                pass
