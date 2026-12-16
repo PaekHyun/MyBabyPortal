@@ -74,7 +74,7 @@ async function openParentDialog(dateStr, editId) {
     </div>
     <textarea id="paBody" placeholder="오늘의 기록" style="margin-top:8px">${esc(e.body || "")}</textarea>
     ${photos.length ? `<div class="imggrid" style="margin-top:8px">${photos.map((mm) => `<div class="kid-photo"><img class="thumb" data-src="${API}/diary-parents/media/${mm.id}" src="${API}/diary-parents/media/${mm.id}"><div class="kid-photo-bar"><label class="tag"><input type="radio" name="paCover" data-pcover="${mm.id}" ${mm.id === coverId ? "checked" : ""} style="width:auto"> 대표</label><button class="ghost" data-pdel="${mm.id}" title="삭제(저장 시 반영)">✕</button></div></div>`).join("")}</div>` : ""}
-    ${voices.length ? voices.map((x) => `<audio controls src="${API}/diary-parents/media/${x.id}"></audio>`).join("") : ""}
+    ${voices.length ? `<div style="margin-top:6px">${voices.map((x) => `<div class="row" style="gap:6px;align-items:center;margin-bottom:4px"><audio controls src="${API}/diary-parents/media/${x.id}"></audio><button class="ghost" data-pvdel="${x.id}" title="이 음성 삭제(즉시)" style="color:var(--warn)">✕</button></div>`).join("")}</div>` : ""}
     <div class="muted" style="margin-top:8px">사진·음성 첨부</div>
     <input type="file" accept="image/*" multiple id="paFiles" style="margin-top:4px" />
     <div class="row" style="margin-top:10px">
@@ -134,4 +134,11 @@ async function openParentDialog(dateStr, editId) {
   });
   dlg.querySelectorAll("[data-pcover]").forEach((r) => r.onchange = () => { coverSel = r.dataset.pcover; });
   dlg.querySelectorAll("img.thumb").forEach((im) => im.onclick = () => lightbox(im.dataset.src, dlg));
+  // 음성 삭제: 즉시 삭제(아이 일기와 동일 — 음성은 녹음 직후 저장 완료)
+  dlg.querySelectorAll("[data-pvdel]").forEach((b) => b.onclick = async () => {
+    if (!confirm("이 음성을 삭제할까요? (복구할 수 없습니다)")) return;
+    try { await api(`/diary-parents/media/${b.dataset.pvdel}`, { method: "DELETE" }); }
+    catch (e) { alert("삭제 실패: " + (e.message || e)); return; }
+    dlg.remove(); viewParents(); openParentDialog(dateStr, editId);
+  });
 }

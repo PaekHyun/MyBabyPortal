@@ -188,6 +188,8 @@ data/files/diary-kid/<yyyy>/<mm>/<diaryId>/
 | GET | `/entries/{id}/images/{mid}` | 이미지 서빙(원본/보정본/썸네일 옵션) |
 | POST | `/entries/{id}/voice` | 음성 업로드 |
 | GET | `/entries/{id}/voice/{vid}` | 음성 스트리밍 |
+| DELETE | `/media/{mid}` | 사진/음성 삭제(수정창 음성 옆 ✕ 버튼 — 즉시 삭제) |
+| POST | `/entries/{id}/cover` | 대표그림 지정(`media_id`, null=해제) |
 | POST | `/entries/{id}/guide` | AI 대화 가이드 생성(캐시 있으면 반환) |
 
 ### 예시 (업로드 응답)
@@ -356,3 +358,8 @@ app/modules/diary_kid/
 - **원근 보정 기본값**(`kid_crop_default`, 기본 꺼짐): 일기 수정 창의 "원근 보정" 체크박스 기본 상태
 - **아이 이름**(`kid_name`): 향후 기능(AI 대화 가이드 등)에서 사용
 - **구글 캘린더 이모지**(`kid_calendar_emoji`, 기본 🖍): 구글 종일 일정 제목 접두(`_kid_summary`). 제목 복원(`_kid_title_from_summary`)은 설정 이모지 + 구형 🖍 접두사 모두 호환
+
+## 19. 구현 현황 갱신 (2026-12-16)
+
+- **음성 삭제**: 수정창에서 각 음성 옆 ✕ 버튼 → 확인 → **즉시 삭제**(`DELETE /media/{mid}`, 파일+레코드 완전 제거). 음성은 녹음 직후 저장 완료라 사진의 '삭제 예정' 개념은 적용하지 않음.
+- **대표그림 저장 수정**: 저장 시 **고른 대표 값을 항상 전송**(`POST /entries/{id}/cover`). 이전에는 대표가 **삭제된 경우에만** 전송해서 대표만 바꿔도 저장이 무시되는 버그였음 — 이제 부모 일기와 동일하게 동작(고른 대표가 삭제됐으면 남은 첫 사진, 사진 없으면 해제).

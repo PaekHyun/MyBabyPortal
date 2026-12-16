@@ -103,7 +103,7 @@ async function openKid(id, draftDate) {
       <button class="primary" id="kidSave">${isNew ? "저장" : "저장"}</button>
       <button class="ghost" id="kidClose">닫기</button>
     </div>
-    ${voices.length ? `<div style="margin-top:8px">${voices.map((x) => `<audio controls src="${API}/diary-kid/media/${x.id}"></audio>`).join("")}</div>` : ""}
+    ${voices.length ? `<div style="margin-top:8px">${voices.map((x) => `<div class="row" style="gap:6px;align-items:center;margin-bottom:4px"><audio controls src="${API}/diary-kid/media/${x.id}"></audio><button class="ghost" data-kvdel="${x.id}" title="이 음성 삭제(즉시)" style="color:var(--warn)">✕</button></div>`).join("")}</div>` : ""}
   </div></dialog>`);
   document.body.appendChild(dlg); dlg.showModal();
 
@@ -120,14 +120,16 @@ async function openKid(id, draftDate) {
     if (id) { r = await patch(`/diary-kid/entries/${id}`, payload); }
     else { r = await post("/diary-kid/entries", payload); id = r.id; }
     // 표시된 삭제(pendingDel)를 이제 반영
-    const hadCoverDel = coverSel && pendingDel.has(coverSel);
     const survivors = groups.filter((g) => !pendingDel.has(g.disp.id));
+    const coverDel = coverSel && pendingDel.has(coverSel);
     for (const mid of pendingDel) {
       try { await api(`/diary-kid/media/${mid}`, { method: "DELETE" }); } catch (e) {}
     }
     pendingDel.clear();
-    // 대표그림을 삭제했으면 남은 첫 사진으로 재지정
-    if (hadCoverDel) { try { await post(`/diary-kid/entries/${id}/cover`, { media_id: survivors[0] ? survivors[0].disp.id : null }); } catch (e) {} }
+    // 대표그림: 고른 값을 **항상** 전송 — 예전에는 대표만 바꾼 저장이 무시됐던 버그 수정(부모 일기와 동일하게)
+    // 고른 대표가 삭제됐으면 남은 첫 사진, 사진이 없으면 해제
+    const wantCover = !coverDel && coverSel ? coverSel : (survivors[0] ? survivors[0].disp.id : null);
+    try { await post(`/diary-kid/entries/${id}/cover`, { media_id: wantCover }); } catch (e) {}
     return id;
   };
   // 날짜는 <input type="date"> 캘린더 피커를 사용(모바일 입력 편의)
@@ -154,6 +156,13 @@ async function openKid(id, draftDate) {
   });
   dlg.querySelectorAll("[data-cover]").forEach((r) => r.onchange = () => { coverSel = r.dataset.cover; });
   dlg.querySelectorAll("img.thumb").forEach((im) => im.onclick = () => lightbox(im.dataset.src, dlg));
+  // 음성 삭제: 즉시 삭제(음성은 녹음 직후 저장 완료 — 사진 같은 '삭제 예정' 개념 없음)
+  dlg.querySelectorAll("[data-kvdel]").forEach((b) => b.onclick = async () => {
+    if (!confirm("이 음성을 삭제할까요? (복구할 수 없습니다)")) return;
+    try { await api(`/diary-kid/media/${b.dataset.kvdel}`, { method: "DELETE" }); }
+    catch (e) { alert("삭제 실패: " + (e.message || e)); return; }
+    dlg.remove(); viewKid(); openKid(id);
+  });
   dlg.querySelector("#kidRec").onclick = async () => {
     const blob = await recordDialog();
     if (!blob) return;
