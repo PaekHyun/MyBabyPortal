@@ -43,7 +43,7 @@ Google 캘린더 웹 → 왼쪽 목록 → 해당 캘린더 **⋮ → 설정 및
 ---
 
 ## 3. 설정 파일 채우기
-- [ ] `secrets/google_calendar.example.json` → **`data/secrets/google_calendar.json`** 으로 **복사**
+- [ ] `docs/google_calendar.example.json` → **`data/secrets/google_calendar.json`** 으로 **복사**
 - [ ] 값을 채운다:
 ```json
 {
@@ -60,7 +60,7 @@ Google 캘린더 웹 → 왼쪽 목록 → 해당 캘린더 **⋮ → 설정 및
 }
 ```
 > `main` 이 개인 기본 캘린더면 `"primary"` 로 두어도 됩니다.
-> `secrets/` 는 **git 제외**(절대 커밋 금지). `.example.*` 만 커밋됩니다.
+> 시크릿은 **`data/secrets/` 한 곳에만** 둡니다(**git 제외** — 절대 커밋 금지). 예시 템플릿은 `docs/`에 있습니다.
 
 - [ ] (선택) `data/secrets/_cred_key.json` — LLM/STT 키 (예시는 `_cred_key.example.json`)
 

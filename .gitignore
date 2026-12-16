@@ -7,10 +7,8 @@ data/
 *.db-journal
 *.sqlite
 
-# 비밀값 — 실제값은 커밋 금지, *.example.* 은 허용
+# 비밀값 — 실제 시크릿은 data/secrets/ 한 곳(data/ 규칙이 커버). 예시 템플릿은 docs/
 secrets/*
-!secrets/*.example.json
-!secrets/*.example.txt
 _cred_api.txt
 _cred_key.json
 _cred_key.txt

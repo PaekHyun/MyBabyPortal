@@ -17,7 +17,7 @@
 | 게시판 | 글쓴이 이름 | 이름 목록(기본 [엄마, 아빠, 시연]) | 게시판 글쓰기 **드롭다운**에 사용 |
 | 게시판 | 본문 줄간격 | 1.0~3.0(기본 1.6) | 게시판 본문 표시 |
 | 부모 일기 | 본문 줄간격 | 1.0~3.0(기본 1.6) | 부모 일기 목록 본문 표시 |
-| **영어** | **LLM(번역·교정)** | 무료 API(Groq/Gemini)·유료 API·로컬(qwen3) + 폴백 순서 | 🧪 순위별 연결 테스트(공통/따라읽기/그림 × 1~3, 그림은 비전 검증). 키는 `secrets/_cred_key.json` |
+| **영어** | **LLM(번역·교정)** | 무료 API(Groq/Gemini)·유료 API·로컬(qwen3) + 폴백 순서 | 🧪 순위별 연결 테스트(공통/따라읽기/그림 × 1~3, 그림은 비전 검증). 키는 `data/secrets/_cred_key.json` |
 | **영어** | **STT(음성→텍스트)** | Groq Whisper · 로컬 Whisper | — |
 | **영어** | **발음평가** | 없음(기본, STT 보조) · 발음평가 API(Azure Speech 등) | 정밀 모드 |
 | **영어** | **번역 프롬프트(영→한)** | 커스텀 시스템 프롬프트(기본=내장 문구) | `read_trans_prompt`(따라읽기) / `pic_trans_prompt`(그림 🈳 번역) **별도 지정**, 빈값→기본 |
@@ -82,7 +82,7 @@
   - **LLM 연결 테스트(🧪)**: 순위 행별 테스트 버튼(**공통/따라읽기/그림 × 1~3순위**) — 화면 **현재 입력값 기준**으로 연결 테스트(저장 안 했어도 가능, 키 빈칸 = 저장된 키 사용). **그림 용도는 초소형 이미지를 실제로 보내 비전 검증**, 나머지는 텍스트 ping. 결과 인라인 표시(성공: 엔진·모델·소요시간·응답 / 실패: 사유). 용도 엔진 'none'이면 공통 폴백 설정으로 테스트(런타임과 동일 경로) — `POST /settings/test-llm`. **공통 1순위 엔진 출처 안내**(2026-12-16): DB 저장값이 none/빈값이면 화면에 "⚠ 시크릿 파일의 엔진 사용 중 — 저장하면 DB 값이 우선" 안내(GET `english_llm_engine_src`: db/file) — "강제로 groq"로 보이는 착시 방지
   - **발음평가(Azure Speech Pronunciation)**: 리전·키. **키 없으면 말하기 평가 체크박스 비활성**(백엔드 400). **🧪 키 테스트 버튼**(2026-12-16): 현재 입력한 리전·키로 연결 테스트(TTS 합성 1회 요청 — **저장하지 않음**, 키 빈칸 = 저장된 키 사용) — 200=정상 / 401=키 거부 / 기타=리전·네트워크 확인 — `POST /settings/test-azure`
 - **일반 탭(동작)**: **설정 JSON 내보내기/불러오기** — 다른 PC에서 동일하게 사용(API 키 제외, `data/secrets/_cred_key.json` 별도 복사). 내보내기 후 메시지에 **파일명 + 저장 위치(브라우저 다운로드 폴더, 기록 Ctrl+J)** 안내. 내보내기는 API 키 제외 **전체 설정 키** 포함(불리언 3종 `en_wrap_pages`·`english_speaking_enabled`·`kid_crop_default` / JSON 2종 `board_authors`·`pic_level_prompts` 타입 변환)
-- **자격증명 파일**: `data/secrets/_cred_key.json`(또는 `secrets/_cred_key.json`). 화면 입력 > 파일, git 제외. LLM은 `llm`/`llm2`/`llm3`(공통)·`llm_read`/`llm_picture`(+`2`/`3`) 섹션
+- **자격증명 파일**: `data/secrets/_cred_key.json` — **유일한 위치**(2026-12-16부터 루트 `secrets/`는 읽지 않음). 화면 입력 > 파일, git 제외. LLM 섹션: `llm`/`llm2`/`llm3`(공통 1~3)·`llm_read`/`llm_read2`/`llm_read3`(따라읽기)·`llm_picture`/`llm_picture2`/`llm_picture3`(그림) — **1순위는 번호 없는 키**(`llm_read`), 2·3순위는 선택(없으면 공통 폴백)
 - **검증**: `GET/PUT /settings` 실행(줄간격·TTS·wrap·LLM 용도별·키 파일 인식) 통과
 - **미구현**: 진도·노트 세부 설정(자리만)
 

@@ -359,7 +359,7 @@ data/files/calendar/<calendarId>/<eventId>/<원본파일명>
 app/
 ├─ main.py                      # FastAPI 앱 생성, 라우터 등록
 ├─ db.py                        # SQLite 연결, 마이그레이션(schema_version)
-├─ config.py                    # 설정(포트, 동기화 주기, 경로) — 비밀값은 루트 secrets/
+├─ config.py                    # 설정(포트, 동기화 주기, 경로) — 비밀값은 data/secrets/
 ├─ modules/
 │  └─ calendar/
 │     ├─ router.py              # /api/v1/calendar/* 엔드포인트

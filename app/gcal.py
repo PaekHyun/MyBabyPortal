@@ -2,8 +2,8 @@
 
 외부 라이브러리 없이 httpx로 Google REST 엔드포인트를 직접 호출한다(폐쇄망 대비).
 
-- 자격증명: secrets/google_calendar.json (client_id/secret + calendar_ids) — 사용자가 명시 지정
-- 토큰: secrets/google_token.json (최초 동의 후 자동 저장/갱신)
+- 자격증명: data/secrets/google_calendar.json (client_id/secret + calendar_ids) — 사용자가 명시 지정
+- 토큰: data/secrets/google_token.json (최초 동의 후 자동 저장/갱신)
 - 흐름: /calendar/oauth/start → Google 동의 → /calendar/oauth/callback(코드 교환·저장)
 """
 from __future__ import annotations
@@ -29,22 +29,13 @@ _CALS_TTL = 120.0
 
 
 # ── 설정/토큰 파일 ────────────────────────────────
-# _cred_key.json 과 동일하게 **두 위치**를 본다: data/secrets(표준) 우선, 없으면 루트 secrets/.
-# (다른 PC로 secrets/ 폴더째 복사했는데 동기화가 안 되는 문제 방지)
+# _cred_key.json 과 동일하게 **data/secrets 한 곳만** 본다(2026-12-16 통일 — 루트 secrets/ 폴백 제거).
 def _cred_path() -> Path:
-    p = config.GOOGLE_CRED_FILE
-    if p.exists():
-        return p
-    alt = config.ROOT_SECRETS_DIR / "google_calendar.json"
-    return alt if alt.exists() else p
+    return config.GOOGLE_CRED_FILE
 
 
 def _token_path() -> Path:
-    p = config.GOOGLE_TOKEN_FILE
-    if p.exists():
-        return p
-    alt = config.ROOT_SECRETS_DIR / "google_token.json"
-    return alt if alt.exists() else p
+    return config.GOOGLE_TOKEN_FILE
 
 
 def load_config() -> dict:

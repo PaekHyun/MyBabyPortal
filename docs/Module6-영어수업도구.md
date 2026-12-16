@@ -191,21 +191,13 @@
 | **LLM(번역·교정)** | 무료 API(Groq/Gemini) · 유료 API(개인 키) · 로컬(qwen3 14b/8b, Ollama) + **폴백 순서** | 연결 테스트 버튼 |
 | **STT(음성→텍스트)** | Groq Whisper(무료) · 로컬 Whisper | — |
 | **발음평가** | 없음(기본, STT 기반 보조 점수) · Azure Speech 등 발음평가 API | 정밀 모드 |
-| **키 입력/저장** | 입력 → `secrets/_cred_key.json`(git 제외). 미입력 시 해당 옵션 비활성 | 평문 로그 금지 |
+| **키 입력/저장** | 입력 → `data/secrets/_cred_key.json`(git 제외). 미입력 시 해당 옵션 비활성 | 평문 로그 금지 |
 
 - **적용 범위**: 영어(모듈 6)뿐 아니라 **모듈 3 아이 일기의 AI 대화 가이드(vision)** 등 전역 LLM 소비처가 같은 설정을 공유한다.
 - **연결 테스트**: 선택 엔진의 사용 가능 여부를 설정 화면에서 즉시 확인.
 
 ### 7.2 자격증명 파일 규약
-```
-secrets/_cred_key.json   # git 제외
-GROQ=xxxx
-GEMINI=xxxx
-OPENAI=xxxx        # 유료(선택)
-OLLAMA_URL=http://localhost:11434
-AZURE_SPEECH_KEY=xxxx     # 발음평가(선택)
-AZURE_SPEECH_REGION=koreacentral
-```
+- **`data/secrets/_cred_key.json`** — **유일한 위치**(git 제외). JSON 형식이며 공통/용도별 순위 섹션(`llm`·`llm2`·`llm3`, `llm_read`·`llm_read2`·`llm_read3`, `llm_picture`·`llm_picture2`·`llm_picture3`) + `azure_speech` — 상세는 §15.9, 예시 템플릿은 `docs/_cred_key.example.json`.
 
 ### 7.3 로컬 LLM 리소스 관리
 - 로컬 옵션 선택 시 **미사용 시 모델 언로드**(Ollama `keep_alive=0`) + **양자화(Q4)** 권장.
@@ -372,7 +364,7 @@ data/files/english/{따라읽기|그림보고말하기}/{시리즈ID}/{책ID}/
 - `english_vocabulary.meanings`(영한)·`en_defs`(영영)·`page_id`
 
 ### 15.9 자격증명
-- **`data/secrets/_cred_key.json`**(또는 `secrets/_cred_key.json`) — 예: `secrets/_cred_key.example.json`. 두 위치 병합(빈 값 무시). 화면 입력 > 파일. git 제외.
+- **`data/secrets/_cred_key.json`** — **유일한 위치**(2026-12-16부터 루트 `secrets/` 미읽음). 예: `docs/_cred_key.example.json` 복사. 빈 값 무시·화면 입력 > 파일. git 제외.
 
 ### 15.10 남은 단계
 - **녹음 → STT → 문법·발음 채점 → 결과 카드** 실연결(STT 미구현). 단, 녹음 대화상자는 2026-12-16부터 학습 탭 🎙 버튼에 연결됨(recorder.js 공용): ● 시작 / ■ 정지 + **무음 3초 지속 시 자동 정지**(Web Audio RMS 임계치). 녹음 후에는 "녹음 완료" 안내만 표시(채점 연결 전 — 음성은 저장하지 않음).

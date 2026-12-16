@@ -167,7 +167,7 @@ export async function viewSettings() {
         <button class="ghost" id="setAzTest" style="white-space:nowrap" title="입력한 리전·키로 연결을 테스트합니다(TTS 합성 1회 — 저장하지 않음)">🧪 키 테스트</button></div>
       <div class="row" style="margin-top:4px"><span class="muted" id="setAzTestRes" style="font-size:12px;word-break:break-all"></span></div>
       <div class="muted" style="margin-top:8px">키는 서버 설정(settings)에 저장됩니다(git 제외). Azure 무료(F0) 월 5시간.</div>
-      <div class="muted" style="margin-top:4px">또는 파일로 관리: <b>data/secrets/_cred_key.json</b> — 예: <code>secrets/_cred_key.example.json</code> 복사 후 <code>azure_speech.key</code>/<code>region</code>, <code>llm.api_key</code> 입력(화면 입력이 우선).</div>
+      <div class="muted" style="margin-top:4px">또는 파일로 관리: <b>data/secrets/_cred_key.json</b> — 예: <code>docs/_cred_key.example.json</code> 복사 후 <code>azure_speech.key</code>/<code>region</code>, <code>llm.api_key</code> 입력(화면 입력이 우선).</div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <label class="tag" style="opacity:${avail ? "1" : ".5"}">
         <input type="checkbox" id="setSpeak" style="width:auto" ${st.speaking_enabled ? "checked" : ""} ${avail ? "" : "disabled"}> 말하기 평가 사용</label>

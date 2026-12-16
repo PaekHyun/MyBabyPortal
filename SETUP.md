@@ -224,7 +224,7 @@ python -c "import cv2; print('cv2', cv2.__version__)"
 **설정(⚙️) → 영어** 화면에서 넣거나, 파일로 관리할 수 있습니다.
 
 ### 파일로 넣기 (권장)
-1. `secrets/_cred_key.example.json` 을 **`data/secrets/_cred_key.json`** 로 복사
+1. `docs/_cred_key.example.json` 을 **`data/secrets/_cred_key.json`** 로 복사
 2. 값 채우기:
    - `llm.engine`: `groq`(권장·무료) / `gemini` / `openai` / `ollama`
    - `llm.api_key`: 해당 서비스 키 (dictionaryapi.dev 는 키 불필요)
