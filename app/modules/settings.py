@@ -276,7 +276,7 @@ def _llm_scope_view(scope: str) -> dict:
 def get_settings():
     """설정 조회(비밀값은 제외 — 키는 존재 여부만). 프론트 공용."""
     _db_llm_eng = db.query_one("SELECT value FROM settings WHERE key='english_llm_engine'")
-    _db_llm_eng = ((_db_llm_eng or {}).get("value") or "").strip().lower()
+    _db_llm_eng = ((_db_llm_eng["value"] if _db_llm_eng else "") or "").strip().lower()
     return {"sync_minutes": sync_minutes(), "board_authors": board_authors(),
             "pa_line_height": pa_line_height(), "bd_line_height": bd_line_height(),
             "en_line_height": en_line_height(), "en_ko_line_height": en_ko_line_height(),
