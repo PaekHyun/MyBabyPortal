@@ -4,14 +4,15 @@
 > 각 날짜의 **핵심** 요약과 함께 커밋 해시·제목 원문을 그대로 나열합니다.
 > 모듈별 상세 설계·구현 현황은 `docs/Module*.md`가 기준이며, 이 문서는 이력 색인입니다.
 >
-> 마지막 업데이트: 2026-12-16 · 총 120커밋
+> 마지막 업데이트: 2026-12-16 · 총 122커밋
 
 ---
 
-## 2026-12-16 (18커밋)
+## 2026-12-16 (20커밋)
 
 **핵심**
 
+- **캘린더 이름이 ID로 보이던 문제 수정**: `gcal.calendar_catalog()`의 `"primary"` 별칭을 **구글 실제 primary 캘린더 이름(summary)으로 해석** — 그전엔 리터럴 "primary"가 칩·일정 태그에 그대로 노출됐음. 아울러 구글 연결 실패 시 캘린더 화면에 **연결 문제 배너**(재연결 + `calendar_labels` 키가 `calendar_ids.main` ID와 정확한지 확인 안내 — `/calendar/calendars`의 `error` 필드를 그동안 UI가 활용 안 함) 표시. 검증: catalog 해석 단위테스트 5/5(primary 별칭·라벨 우선·실제 ID 혼합·미연결 폴백·summary 없음) + 브라우저 배너 노출·일정 제목 정상 표시 확인. `main.js?v=101`
 - **녹음·채점 상세 문헌**: `docs/Module6_녹음채점.md` 신규(`caabe85`) — 제자리 녹음 3버튼·Azure PA 점수 5종/ErrorType·폴백 체인·API 명세 5엔드포인트·DB 스키마·결과 카드 UI·프로덕션 설정 가이드(SDK 설치·키·제약)·검증 결과를 한 곳에 정리, Module6 §15.10에서 참조
 - **제자리 녹음 3버튼 + Azure 발음평가·LLM 채점 하이브리드 + 시도시 이력**: 학습 화면 녹음 대화상자(새창) 제거 → 제자리 **🎙 녹음 시작 / ■ 정지 / 📤 전송&분석** 3버튼 + 채점 프로필 선택. 브라우저가 **16kHz mono 16bit WAV 직접 캡처**(ScriptProcessor — Azure PA 입력 요건, 서버 변환 불필요, 무음 3초 자동 정지 유지). `POST /english/assess`: **Azure PA**(Accuracy/Fluency/Completeness/Prosody 4차원 + PronScore 종합 + 단어별 ErrorType·음소 점수) → 미설정·실패 시 **Groq Whisper STT '참조 점수'** 폴백 → **LLM(read) 한국어 피드백**(실패 시 템플릿). 결과 카드(종합 배지·4차원 막대·단어 색 칩·🔍 음소 상세·다시 녹음), **📜 지난 시도시** 카드(**▶ 다시 듣기**·**✕ 삭제** — `GET /attempts`·`/attempts/{id}/audio`·`DELETE`), 채점 점수 부여(90+ 20pt/70+ 10pt/참여 5pt). 그림 모드 **채점 참고** 드롭다운: AI 설명 전문/**짧은 목표 문장**(`/target-sentence` LLM 생성 + `english_targets` 캐시)/자유 말하기. `azure-cognitiveservices-speech` **lazy import** — 미설치 환경도 앱·폴백 체인 정상(requirements 선택 항목). 검증: 파서 피처스트 8/8 · Python312 실 SDK 가짜키 401 reason 추출 · 서버 E2E 18건 · 브라우저 UI(3버튼 상태 전이·모달 없음·이력 ▶/✕). 상세 Module6 §15.10
 - **작업 중 화면 이동 시 null DOM 오류 제거(onchange/innerHTML)**: 비동기 작업(업로드·OCR 등) 도중 다른 화면으로 가면 `route()`가 `view.innerHTML`을 교체 → 이전 모듈의 이어가기가 사라진 DOM 참조 → "Cannot set properties of null" 오류. `if (!x) return;` 가드 추가: enLearn/enPages/enVocab(english.js)·enManage/renderBookPages/renderTree(english-manage.js)·viewSettings(settings.js)
@@ -40,6 +41,7 @@
 - `1b907fc` fix(공용): 작업 중 화면 이동 시 null DOM 오류 제거 + 프론트 캐시 방지
 - `9fd2309` feat(영어): 제자리 녹음 3버튼 + Azure 발음평가·LLM 채점 하이브리드 + 시도시 이력
 - `caabe85` docs(문서): 녹음·채점 상세 문헌 추가 — Module6_녹음채점.md
+- `1fb8a5c` fix(캘린더): 캘린더 이름이 ID로 보이던 문제 — primary 별칭 해석 + 연결 문제 배너
 
 ---
 
