@@ -275,6 +275,8 @@ def _llm_scope_view(scope: str) -> dict:
 @router.get("")
 def get_settings():
     """설정 조회(비밀값은 제외 — 키는 존재 여부만). 프론트 공용."""
+    _db_llm_eng = db.query_one("SELECT value FROM settings WHERE key='english_llm_engine'")
+    _db_llm_eng = ((_db_llm_eng or {}).get("value") or "").strip().lower()
     return {"sync_minutes": sync_minutes(), "board_authors": board_authors(),
             "pa_line_height": pa_line_height(), "bd_line_height": bd_line_height(),
             "en_line_height": en_line_height(), "en_ko_line_height": en_ko_line_height(),
@@ -292,6 +294,8 @@ def get_settings():
             "speaking_available": speaking_available(),
             "speaking_enabled": speaking_enabled(),
             "english_llm_engine": llm.llm_config()["engine"],
+            # 공통 1순위 엔진 출처: "db"=DB 저장값 / "file"=secrets 파일 폴백(화면 안내용 — "강제로 groq" 착시 방지)
+            "english_llm_engine_src": "db" if _db_llm_eng and _db_llm_eng != "none" else "file",
             "llm_key_set": bool(llm.llm_config()["api_key"]),
             "llm_base_url": llm.llm_config()["base_url"],
             "llm_model": llm.llm_config()["model"],
@@ -605,3 +609,42 @@ def test_llm(payload: dict):
                 os.remove(img)
             except Exception:  # noqa: BLE001
                 pass
+
+
+@router.post("/test-azure")
+def test_azure(payload: dict):
+    """Azure Speech 키·리전 연결 테스트(TTS 합성 1회 요청). **저장하지 않는다.**
+
+    overrides: region/key = 화면 현재 입력값 — 비어 있으면 저장된 값(settings → secrets 파일) 사용.
+    판정: 200 = 키+리전 정상 · 401 = 키 거부 · 기타 = 리전/네트워크 확인.
+    """
+    region = str(payload.get("region") or "").strip().lower() or azure_region()
+    key = str(payload.get("key") or "").strip() or _azure_key()
+    if not region:
+        return {"ok": False, "reason": "no_region", "detail": "리전 미입력 — 예: koreacentral"}
+    if not key:
+        return {"ok": False, "reason": "no_key",
+                "detail": "Azure Speech 키 없음 — 화면 입력 또는 data/secrets/_cred_key.json(azure_speech.key)"}
+    import httpx
+    import time
+    url = f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1"
+    ssml = ('<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="ko-KR">'
+            '<voice name="ko-KR-SunHiNeural">연결 테스트</voice></speak>')
+    t0 = time.time()
+    try:
+        r = httpx.post(url, content=ssml.encode("utf-8"), timeout=15,
+                       headers={"Ocp-Apim-Subscription-Key": key,
+                                "Content-Type": "application/ssml+xml",
+                                "X-Microsoft-OutputFormat": "riff-24khz-16bit-mono-pcm"})
+        ms = int((time.time() - t0) * 1000)
+        if r.status_code == 200:
+            return {"ok": True, "ms": ms, "region": region,
+                    "detail": f"키·리전 정상 — 오디오 {len(r.content)}B 수신"}
+        if r.status_code == 401:
+            return {"ok": False, "ms": ms, "reason": "bad_key", "region": region,
+                    "detail": "키가 거부되었습니다(401) — Azure 포털(Cognitive Services → Speech)에서 키 확인"}
+        return {"ok": False, "ms": ms, "reason": f"http_{r.status_code}", "region": region,
+                "detail": f"응답 {r.status_code} — 리전 확인(예: koreacentral): {r.text[:100]}"}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "reason": "network",
+                "detail": f"{type(e).__name__}: {str(e)[:120]} — 서버의 네트워크/DNS 확인"}

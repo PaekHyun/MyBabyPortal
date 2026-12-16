@@ -15,7 +15,7 @@ export function recordDialog() {
         <button class="primary" id="recUse" disabled>이 음성 사용</button>
       </div></div></dialog>`);
     document.body.appendChild(dlg); dlg.showModal();
-    let rec = null, chunks = [], blob = null, mime = "";
+    let rec = null, chunks = [], blob = null, mime = "", silTimer = null, actx = null;
     dlg.querySelector("#recStart").onclick = async () => {
       const st2 = dlg.querySelector("#recState");
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -30,6 +30,8 @@ export function recordDialog() {
         chunks = [];
         rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
         rec.onstop = () => {
+          if (silTimer) { clearInterval(silTimer); silTimer = null; }
+          if (actx) { try { actx.close(); } catch (e) {} actx = null; }
           blob = new Blob(chunks, { type: mime || "audio/webm" });
           st2.textContent = "녹음 완료 (" + Math.round(blob.size / 1024) + "KB)";
           st2.style.color = "var(--ok)";
@@ -37,8 +39,28 @@ export function recordDialog() {
           stream.getTracks().forEach((t) => t.stop());
         };
         rec.start();
-        st2.textContent = "● 녹음 중… (정지를 누르세요)";
+        st2.textContent = "● 녹음 중… (■ 정지 버튼, 또는 무음 3초 지속 시 자동 정지)";
         st2.style.color = "var(--warn)";
+        // 무음 자동 정지: Web Audio RMS — 임계치 미만 소리가 3초 연속이면 정지(정지를 깜빡 잊어도 안전)
+        try {
+          actx = new (window.AudioContext || window.webkitAudioContext)();
+          const asrc = actx.createMediaStreamSource(stream);
+          const an = actx.createAnalyser();
+          an.fftSize = 1024;
+          asrc.connect(an);
+          const buf = new Float32Array(an.fftSize);
+          let silentMs = 0;
+          silTimer = setInterval(() => {
+            if (!rec || rec.state === "inactive") { if (silTimer) { clearInterval(silTimer); silTimer = null; } return; }
+            an.getFloatTimeDomainData(buf);
+            let sum = 0;
+            for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+            if (Math.sqrt(sum / buf.length) < 0.012) {   // 무음 임계치 — 시끄러운 환경에서 잘 끊기면 이 값을 올림
+              silentMs += 200;
+              if (silentMs >= 3000) { st2.textContent = "🔇 무음이 감지되어 자동 정지합니다"; if (rec.state !== "inactive") rec.stop(); }
+            } else silentMs = 0;
+          }, 200);
+        } catch (e) { /* Web Audio 미지원 브라우저면 수동 정지만 */ }
         dlg.querySelector("#recStart").disabled = true;
         dlg.querySelector("#recStop").disabled = false;
       } catch (e) {

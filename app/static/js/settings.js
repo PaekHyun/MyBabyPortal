@@ -163,7 +163,9 @@ export async function viewSettings() {
           <option value="azure" ${eng === "azure" ? "selected" : ""}>Azure Speech Pronunciation (월 5시간 무료)</option>
         </select></div>
       <div class="row" style="margin-top:8px"><input id="setAzRegion" class="grow" placeholder="Azure 리전 (예: koreacentral)" value="${esc(st.azure_speech_region || "")}" />
-        <input id="setAzKey" type="password" class="grow" placeholder="${st.azure_key_set ? "키 설정됨 (변경 시에만 입력)" : "Azure Speech 키"}" /></div>
+        <input id="setAzKey" type="password" class="grow" placeholder="${st.azure_key_set ? "키 설정됨 (변경 시에만 입력)" : "Azure Speech 키"}" />
+        <button class="ghost" id="setAzTest" style="white-space:nowrap" title="입력한 리전·키로 연결을 테스트합니다(TTS 합성 1회 — 저장하지 않음)">🧪 키 테스트</button></div>
+      <div class="row" style="margin-top:4px"><span class="muted" id="setAzTestRes" style="font-size:12px;word-break:break-all"></span></div>
       <div class="muted" style="margin-top:8px">키는 서버 설정(settings)에 저장됩니다(git 제외). Azure 무료(F0) 월 5시간.</div>
       <div class="muted" style="margin-top:4px">또는 파일로 관리: <b>data/secrets/_cred_key.json</b> — 예: <code>secrets/_cred_key.example.json</code> 복사 후 <code>azure_speech.key</code>/<code>region</code>, <code>llm.api_key</code> 입력(화면 입력이 우선).</div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
@@ -253,8 +255,12 @@ export async function viewSettings() {
           <button class="ghost" id="setLlmTest${post}${s}" style="margin-left:6px;white-space:nowrap" title="현재 입력값 기준으로 이 순위의 연결을 테스트합니다">🧪 테스트</button></div>
           <div class="row" style="margin-top:2px"><span style="width:56px"></span><span class="muted" id="setLlmTestRes${post}${s}" style="font-size:12px;word-break:break-all"></span></div>`;
       }).join("");
-      const note = llmScope === "common" ? "이 설정은 모든 용도의 기본입니다."
+      let note = llmScope === "common" ? "이 설정은 모든 용도의 기본입니다."
         : ("이 용도만 다른 LLM을 쓰려면 엔진을 고르세요. <b>없음</b>이면 공통을 사용합니다.");
+      // DB 저장값이 none/빈값 → secrets 파일 엔진이 사용됨을 설명("강제로 groq"로 보이는 함정)
+      if (llmScope === "common" && (st[engKey("")] || "none") !== "none" && st.english_llm_engine_src !== "db") {
+        note += `<br><span style="color:var(--warn)">⚠ DB에 저장된 값이 없음(없음) — 현재 <b>시크릿 파일</b>(data/secrets/_cred_key.json)의 <b>${esc(st[engKey("")] || "none")}</b> 엔진을 사용합니다. 다른 엔진을 골라 💾 저장하면 DB 값이 우선합니다.</span>`;
+      }
       $("#llmScopeBody").innerHTML = `<div class="muted" style="margin-top:4px">${note}</div>` + rows +
         `<div class="muted" style="margin-top:6px">예시 · 자체 서버(OpenAI 호환): base_url <code>http://166.79.26.88:8000/v1</code>, 키 불필요 · Groq/Gemini: 키만 · Ollama(네이티브): base_url <code>http://&lt;host&gt;:11434</code></div>`;
       // ── 🧪 슬롯 연결 테스트 — 현재 폼 입력값 기준(키 빈칸 = 저장된 키 사용) ──
@@ -289,6 +295,24 @@ export async function viewSettings() {
       });
     }
     renderLlmScope();
+    // ── 🧪 Azure Speech 키·리전 테스트 — 현재 폼 입력값 기준(저장 안 함, 키 빈칸 = 저장된 키 사용) ──
+    $("#setAzTest").onclick = async () => {
+      const b = $("#setAzTest"); const res = $("#setAzTestRes");
+      b.disabled = true;
+      if (res) { res.textContent = "⏳ 테스트 중…(최대 15초)"; res.style.color = ""; }
+      try {
+        const r = await api("/settings/test-azure", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ region: $("#setAzRegion").value.trim(), key: $("#setAzKey").value.trim() }),
+        });
+        if (res) {
+          res.textContent = (r.ok ? "✅ " : "❌ ") + (r.detail || r.reason || "") + (r.ms ? ` — ${r.ms}ms` : "");
+          res.style.color = r.ok ? "var(--ok)" : "var(--warn)";
+        }
+      } catch (e) {
+        if (res) { res.textContent = "❌ 테스트 요청 실패: " + (e.message || e); res.style.color = "var(--warn)"; }
+      } finally { b.disabled = false; }
+    };
     // ── 그림 보고 말하기 단계 프롬프트(역할·단계별·규칙) ──
     const picDefs = st.pic_defaults || { role: "", rules: "", levels: {} };
     const renderPicLevels = () => {

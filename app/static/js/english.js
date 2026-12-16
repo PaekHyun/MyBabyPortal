@@ -2,6 +2,7 @@
 // 자료관리(업로드·트리·OCR·AI 단계)는 english-manage.js 로 분리.
 import { API, $, _cfg, api, el, esc, lhOf, nl2br, post, view } from "./core.js";
 import { enManage } from "./english-manage.js";
+import { recordDialog } from "./recorder.js";
 
 let ENSUB = "learn";   // 영어 탭 서브탭: learn(학습) / manage(자료관리)
 let ENPAGE = null;      // 학습 중인 페이지 인덱스
@@ -176,10 +177,12 @@ async function enPages(st) {
   };
   if ($("#enLevel")) $("#enLevel").onchange = (ev) => { ENLEVEL = parseInt(ev.target.value, 10); enLearn(); };
   if ($("#enPicMask")) $("#enPicMask").onchange = (ev) => { ENPICMASK = ev.target.checked; applyPicMask(); };
-  $("#enRecBtn").onclick = () => {
-    $("#enResult").innerHTML = ENMODE === "picture"
-      ? `<div class="muted">🎙 녹음 → STT → 등급(문법+발음) + 상위 단계 문장 + 다시 듣기 (다음 단계에서 연결)</div>`
-      : `<div class="muted">🎙 녹음 → 정확도 + 발음 점수 (다음 단계에서 연결)</div>`;
+  $("#enRecBtn").onclick = async () => {
+    // 실제 녹음 대화상자(● 시작 / ■ 정지 + 무음 3초 자동 정지) — 일기와 공용(recorder.js)
+    const blob = await recordDialog();
+    const box = $("#enResult");
+    if (!blob) return;
+    if (box) box.innerHTML = `<div class="muted">🎙 녹음 완료 (${Math.round(blob.size / 1024)}KB) — 발음 채점(Azure Speech) 연결은 준비 중이라 현재 녹음 음성은 저장하지 않아요.</div>`;
   };
 }
 
