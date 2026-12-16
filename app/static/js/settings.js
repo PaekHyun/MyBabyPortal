@@ -256,7 +256,7 @@ export async function viewSettings() {
           ${_engSel("setLlmEng" + post + s, st[engKey(s)] || "none")}
           <input id="setLlmKey${post}${s}" type="password" style="width:140px" placeholder="${st[keyKey(s)] ? "키 설정됨" : "API 키"}" />
           <input id="setLlmModel${post}${s}" style="width:120px" placeholder="모델(선택)" value="${esc(st[mdlKey(s)] || "")}" /></div>
-          <div class="row" style="margin-top:4px"><span style="width:56px"></span><input id="setLlmBase${post}${s}" class="grow" placeholder="base_url(선택) 예: http://166.79.26.88:8000/v1" value="${esc(st[basKey(s)] || "")}" />
+          <div class="row" style="margin-top:4px"><span style="width:56px"></span><input id="setLlmBase${post}${s}" class="grow" placeholder="base_url(선택) 예: http://<server-ip>:8000/v1" value="${esc(st[basKey(s)] || "")}" />
           <button class="ghost" id="setLlmTest${post}${s}" style="margin-left:6px;white-space:nowrap" title="현재 입력값 기준으로 이 순위의 연결을 테스트합니다">🧪 테스트</button></div>
           <div class="row" style="margin-top:2px"><span style="width:56px"></span><span class="muted" id="setLlmTestRes${post}${s}" style="font-size:12px;word-break:break-all"></span></div>`;
       }).join("");
@@ -267,7 +267,7 @@ export async function viewSettings() {
         note += `<br><span style="color:var(--warn)">⚠ DB에 저장된 값이 없음(없음) — 현재 <b>시크릿 파일</b>(data/secrets/_cred_key.json)의 <b>${esc(st[engKey("")] || "none")}</b> 엔진을 사용합니다. 다른 엔진을 골라 💾 저장하면 DB 값이 우선합니다.</span>`;
       }
       $("#llmScopeBody").innerHTML = `<div class="muted" style="margin-top:4px">${note}</div>` + rows +
-        `<div class="muted" style="margin-top:6px">예시 · 자체 서버(OpenAI 호환): base_url <code>http://166.79.26.88:8000/v1</code>, 키 불필요 · Groq/Gemini: 키만 · Ollama(네이티브): base_url <code>http://&lt;host&gt;:11434</code></div>`;
+        `<div class="muted" style="margin-top:6px">예시 · 자체 서버(OpenAI 호환): base_url <code>http://&lt;server-ip&gt;:8000/v1</code>, 키 불필요 · Groq/Gemini: 키만 · Ollama(네이티브): base_url <code>http://&lt;host&gt;:11434</code></div>`;
       // ── 🧪 슬롯 연결 테스트 — 현재 폼 입력값 기준(키 빈칸 = 저장된 키 사용) ──
       [1, 2, 3].forEach((n) => {
         const s = n === 1 ? "" : String(n);

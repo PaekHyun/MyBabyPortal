@@ -10,7 +10,7 @@
     "base_url": "",
     "model": "",
     "_설명": "공통 1순위 — 모든 용도의 기본. engine: groq/gemini/openai/ollama/none",
-    "_예시_자체서버": "engine=openai, base_url=http://166.79.26.88:8000/v1 (api_key 불필요)"
+    "_예시_자체서버": "engine=openai, base_url=http://<server-ip>:8000/v1 (api_key 불필요)"
   },
   "llm2": { "engine": "none", "api_key": "", "base_url": "", "model": "", "_설명": "공통 2순위 폴백" },
   "llm3": { "engine": "none", "api_key": "", "base_url": "", "model": "", "_설명": "공통 3순위 폴백" },
