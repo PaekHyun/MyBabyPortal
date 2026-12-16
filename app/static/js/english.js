@@ -13,7 +13,7 @@ let ENREFMODE = "full";    // 그림 모드 채점 참고: full(AI 설명 전문
 let ENREC = null;          // 진행 중인 제자리 녹음기(createMicRecorder)
 let ENBLOB = null;         // 녹음된 WAV(전송 대기)
 let ENPROFILE = null;      // 채점 프로필(게이미피케이션) — null이면 자동 선택
-let _attemptAudio = null;  // 이력 다시 듣기 오디오
+let _attemptAudio = null;  // 이력 재생/정지 오디오
 let ENLEVEL = 1;           // 그림 모드 단계(1~5)
 let ENVOPEN = {};          // 단어장 A/B/C 펼침(기본 접힘)
 let ENVSEL = null;         // 선택한 단어 id
@@ -238,10 +238,10 @@ async function enPages(st) {
   if ($("#enProfile")) $("#enProfile").onchange = (ev) => { ENPROFILE = parseInt(ev.target.value, 10) || null; };
   if ($("#enRefMode")) $("#enRefMode").onchange = (ev) => { ENREFMODE = ev.target.value; };
   $("#enRecSend").onclick = () => sendAssess(p, st);
-  loadHistory(p);   // 지난 시도시 이력(다시 듣기·삭제)
+  loadHistory(p);   // 지난 시도 이력(재생·정지·삭제)
 }
 
-// ── 녹음 채점: 전송&분석 / 결과 카드 / 이력(다시 듣기·삭제) ──────────
+// ── 녹음 채점: 전송&분석 / 결과 카드 / 이력(재생·정지·삭제) ──────────
 async function sendAssess(p, st) {
   const box = $("#enResult");
   if (!box || !ENBLOB) return;
@@ -362,21 +362,22 @@ async function loadHistory(p) {
   try { rows = (await api(`/english/attempts?page_id=${p.id}&limit=10`)).attempts || []; }
   catch (e) { box.innerHTML = ""; return; }
   if (!rows.length) { box.innerHTML = ""; return; }
-  box.innerHTML = `<div class="card"><h3>📜 지난 시도시 (${rows.length})</h3>` +
+  box.innerHTML = `<div class="card"><h3>📜 지난 시도 (${rows.length})</h3>` +
     rows.map((a) => `<div style="padding:4px 0">
       <div class="row" style="align-items:center;gap:8px">
         <span class="muted" style="font-size:12px;width:92px">${esc((a.created_at || "").slice(5, 16).replace("T", " "))}</span>
         <span class="tag" style="font-size:12px">${a.mode === "picture" ? "🖼" : "📖"} ${a.source === "azure" ? "Azure" : "참조"}</span>
         <b style="width:44px;font-size:13px">${a.score != null ? a.score + "점" : "-"}</b>
         <span class="muted" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px" title="${esc(a.recognized_text || "")}">${esc(a.recognized_text || "(인식 없음)")}</span>
-        ${a.has_audio ? `<button class="ghost" data-play="${a.id}" title="다시 듣기">▶</button>` : ""}
+        ${a.has_audio ? `<button class="ghost" data-play="${a.id}" title="재생">▶</button><button class="ghost" data-stop title="정지">■</button>` : ""}
         <button class="ghost" data-del="${a.id}" title="삭제">✕</button>
       </div>
       ${a.correction ? `<div data-fb title="클릭하면 전체 보기/접기" style="font-size:${_cfg.en_fb_font_size || 18}px;line-height:${lhOf(_cfg.en_fb_line_height)};color:#8a7a66;margin:2px 0 0 100px;cursor:pointer;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">💬 ${esc(a.correction)}</div>` : ""}
     </div>`).join("") + `</div>`;
   box.querySelectorAll("[data-play]").forEach((b) => b.onclick = () => playAttempt(b.dataset.play));
+  box.querySelectorAll("[data-stop]").forEach((b) => b.onclick = () => stopAudio());
   box.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
-    if (!confirm("이 시도시 이력을 삭제할까요? (녹음 파일도 함께 삭제돼요)")) return;
+    if (!confirm("이 시도 이력을 삭제할까요? (녹음 파일도 함께 삭제돼요)")) return;
     try { await api(`/english/attempts/${b.dataset.del}`, { method: "DELETE" }); loadHistory(p); }
     catch (e) { alert("삭제 실패: " + (e.message || e)); }
   });
@@ -393,6 +394,9 @@ function playAttempt(id) {
   try { if (_attemptAudio) { _attemptAudio.pause(); _attemptAudio = null; } } catch (e) {}
   _attemptAudio = new Audio(`${API}/english/attempts/${id}/audio`);
   _attemptAudio.play().catch(() => {});
+}
+function stopAudio() {
+  try { if (_attemptAudio) { _attemptAudio.pause(); _attemptAudio = null; } } catch (e) {}
 }
 
 // 그림 보고 말하기: 단계별 AI 설명(서버 캐시 우선)
