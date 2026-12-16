@@ -145,7 +145,7 @@ async function enPages(st) {
       <div class="card"><h3>📚 시리즈 / 책</h3>${tree || "<div class='muted'>자료가 없습니다.</div>"}</div>
     </div>`;
   const stage = $("#enStage");
-  const img = p.image_path ? `<img class="thumb" style="width:auto;max-width:100%;max-height:420px;height:auto;object-fit:contain" src="${API}/english/pages/${p.id}/image">` : "";
+  const img = p.image_path ? `<img class="thumb" style="width:auto;max-width:100%;max-height:320px;height:auto;object-fit:contain" src="${API}/english/pages/${p.id}/image">` : "";
   if (ENMODE === "picture") {
     stage.innerHTML = img + `<div class="muted" style="margin-top:6px">사진을 보고 영어로 말해 보세요.</div><div id="enPicText" style="margin-top:8px"></div>`;
     loadPictureDesc(p, stage);
