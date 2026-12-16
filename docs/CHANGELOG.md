@@ -4,14 +4,15 @@
 > 각 날짜의 **핵심** 요약과 함께 커밋 해시·제목 원문을 그대로 나열합니다.
 > 모듈별 상세 설계·구현 현황은 `docs/Module*.md`가 기준이며, 이 문서는 이력 색인입니다.
 >
-> 마지막 업데이트: 2026-12-16 · 총 116커밋
+> 마지막 업데이트: 2026-12-16 · 총 118커밋
 
 ---
 
-## 2026-12-16 (14커밋)
+## 2026-12-16 (16커밋)
 
 **핵심**
 
+- **제자리 녹음 3버튼 + Azure 발음평가·LLM 채점 하이브리드 + 시도시 이력**: 학습 화면 녹음 대화상자(새창) 제거 → 제자리 **🎙 녹음 시작 / ■ 정지 / 📤 전송&분석** 3버튼 + 채점 프로필 선택. 브라우저가 **16kHz mono 16bit WAV 직접 캡처**(ScriptProcessor — Azure PA 입력 요건, 서버 변환 불필요, 무음 3초 자동 정지 유지). `POST /english/assess`: **Azure PA**(Accuracy/Fluency/Completeness/Prosody 4차원 + PronScore 종합 + 단어별 ErrorType·음소 점수) → 미설정·실패 시 **Groq Whisper STT '참조 점수'** 폴백 → **LLM(read) 한국어 피드백**(실패 시 템플릿). 결과 카드(종합 배지·4차원 막대·단어 색 칩·🔍 음소 상세·다시 녹음), **📜 지난 시도시** 카드(**▶ 다시 듣기**·**✕ 삭제** — `GET /attempts`·`/attempts/{id}/audio`·`DELETE`), 채점 점수 부여(90+ 20pt/70+ 10pt/참여 5pt). 그림 모드 **채점 참고** 드롭다운: AI 설명 전문/**짧은 목표 문장**(`/target-sentence` LLM 생성 + `english_targets` 캐시)/자유 말하기. `azure-cognitiveservices-speech` **lazy import** — 미설치 환경도 앱·폴백 체인 정상(requirements 선택 항목). 검증: 파서 피처스트 8/8 · Python312 실 SDK 가짜키 401 reason 추출 · 서버 E2E 18건 · 브라우저 UI(3버튼 상태 전이·모달 없음·이력 ▶/✕). 상세 Module6 §15.10
 - **작업 중 화면 이동 시 null DOM 오류 제거(onchange/innerHTML)**: 비동기 작업(업로드·OCR 등) 도중 다른 화면으로 가면 `route()`가 `view.innerHTML`을 교체 → 이전 모듈의 이어가기가 사라진 DOM 참조 → "Cannot set properties of null" 오류. `if (!x) return;` 가드 추가: enLearn/enPages/enVocab(english.js)·enManage/renderBookPages/renderTree(english-manage.js)·viewSettings(settings.js)
 - **낡은 JS 캐시 방지**: `main.js?v=N` 버스트가 import 모듈(./settings.js 등)까지 못 닿던 공백 → main.py에 `_fresh_frontend` 미들웨어 추가(JS/CSS/HTML 응답 `Cache-Control: no-cache`, 304 재검증 — LAN에선 무해, 낡은 저장 로직 잔존 근본 차단)
 - **LLM 공통 1순위 '강제로 groq' 착시 해소**: DB 저장값이 none/빈값이면 시크릿 파일 엔진을 쓰는 것(설계)인데 화면이 설명하지 않던 문제 → GET /settings에 `english_llm_engine_src`(db/file) 추가 + 설정 화면 공통 탭에 "⚠ 시크릿 파일 엔진 사용 중 — 저장하면 DB 값이 우선" 안내. 저장 왕복 실측 정상(PUT ollama → 반영 → 안내 사라짐). 구현 중 발견: `db.query_one`은 sqlite3 Row 반환(.get 없음) → 행 존재 시 GET /settings 500 → 키 접근 수정(`7cfe129`)
@@ -36,6 +37,7 @@
 - `37bf4fb` docs(체인지로그): 2026-12-16 일괄 처리 3커밋 반영 — 총 106커밋, 12-16 핵심 요약
 - `bdd996d` fix(영어+설정): LLM 엔진 출처 안내 + Azure 키 테스트 + 영어 녹음 정지/무음 자동정지
 - `1b907fc` fix(공용): 작업 중 화면 이동 시 null DOM 오류 제거 + 프론트 캐시 방지
+- `9fd2309` feat(영어): 제자리 녹음 3버튼 + Azure 발음평가·LLM 채점 하이브리드 + 시도시 이력
 
 ---
 
