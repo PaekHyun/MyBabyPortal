@@ -33,6 +33,12 @@ HTTPS = (len(sys.argv) > 1 and sys.argv[1].lower() in ("https", "ssl")) \
 if len(sys.argv) > 1 and sys.argv[1].lower() in ("https", "ssl", "lan"):
     config.SSL_ENABLED = True
     config.HOST = "0.0.0.0"
+    # BASE_URL/OAUTH_REDIRECT는 config import 시점에 http://127.0.0.1로 굳어 있다 —
+    # 그대로 두면 OAuth callback이 http 포트로 보내져(서버는 HTTPS 전용)
+    # "페이지가 작동하지 않습니다 / 전송한 데이터가 없습니다" 오류가 난다(2026-12-16 수정).
+    # redirect 대상 = 같은 PC(127.0.0.1). PORTAL_BASE_URL env가 있으면 우선.
+    config.BASE_URL = os.environ.get("PORTAL_BASE_URL", f"https://127.0.0.1:{config.PORT}")
+    config.OAUTH_REDIRECT = config.BASE_URL.rstrip("/") + "/api/v1/calendar/oauth/callback"
 
 ssl_kwargs = {}
 if config.SSL_ENABLED:
@@ -49,6 +55,7 @@ if config.SSL_ENABLED:
 else:
     print("[MyBabyPortal] HTTP")
     print(f"  - http://{config.HOST}:{config.PORT}")
+print(f"  - OAuth redirect URI: {config.OAUTH_REDIRECT}")
 
 if __name__ == "__main__":
     # Ctrl+C 로 종료할 때 SSE 등 열린 연결 때문에 'shutting down'에서 멈추지 않도록
