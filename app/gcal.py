@@ -301,17 +301,27 @@ def calendar_catalog() -> list[dict]:
 
     이름 우선순위: calendar_labels(직접 지정) → 구글 캘린더 실제 이름(summary) → id.
     라벨을 쓰지 않아도 화면에 사람이 읽는 이름이 뜨도록 자동 폴백한다.
+    "primary" 별칭은 실제 primary 캘린더의 이름으로 해석한다(2026-12-16 수정 —
+    기존엔 name_by_id가 실 ID 기준이라 "primary"가 리터럴 그대로 노출됐음).
     """
     cfg = load_config()
     labels = cfg.get("calendar_labels") or {}
     # 구글에서 실제 캘린더 이름을 가져와 폴백으로 쓴다(미연결이면 빈 dict).
     name_by_id: dict[str, str] = {}
+    primary_item: dict | None = None
     try:
         for c in list_calendars():
             if c.get("id") and c.get("summary"):
                 name_by_id[c["id"]] = c["summary"]
+            if c.get("primary") is True and primary_item is None:
+                primary_item = c
     except Exception:  # noqa: BLE001
         pass
+    # "primary" 별칭 → 실제 primary 캘린더 이름 매핑(라벨이 없을 때만 폴백으로 사용)
+    if primary_item and primary_item.get("id"):
+        real = name_by_id.get(primary_item["id"], "")
+        if real:
+            name_by_id.setdefault("primary", real)
     out = []
     for cid in main_calendar_ids():
         name = labels.get(cid) or name_by_id.get(cid)

@@ -54,6 +54,16 @@ export async function viewCalendar() {
   const evs = d.events.filter((e) => !CAL.hidden[e.calendar_id]), kds = kd.key_dates;
   const td = today();
   const sel = CAL.sel || td;
+  // 구글 연결 문제 배너 — 캘린더 이름이 ID로 보이는 원인 안내(2026-12-16).
+  const calErr = cat.error
+    ? `<div class="card" style="background:#fdecea;border-left:4px solid #e05c5c;padding:10px 14px;margin:8px 0">
+        ⚠️ <b>구글 캘린더 연결 문제</b> — ${esc(cat.error)}<br>
+        <small>캘린더 이름이 ID로 표시될 수 있습니다. 구글 재연결 후 "🔄 구글 동기화"를 누르세요.
+        이름이 여전히 ID면 <code>data/secrets/google_calendar.json</code>의
+        <code>calendar_labels</code> 키가 <code>calendar_ids.main</code>의 ID와
+        <b>정확히 동일한지</b> 확인하세요.</small>
+      </div>`
+    : "";
 
   const cells = [];
   for (let i = 0; i < startDow; i++) {
@@ -97,6 +107,7 @@ export async function viewCalendar() {
       const inkStyle = on ? `color:${col};background:${col}1f;border-color:${col}` : "";
       return `<span class="chip ${on ? "on" : "off"}" data-cat="${esc(c.id)}" style="${inkStyle}"><span class="dot" style="background:${col}"></span>${esc(c.name || "캘린더")}</span>`;
     }).join("")}</div>
+    ${calErr}
     <div class="cal-side">
       <div>
         <div class="cal-week">${["일", "월", "화", "수", "목", "금", "토"].map((w, i) => `<div class="${i === 0 ? "sun" : i === 6 ? "sat" : ""}">${w}</div>`).join("")}</div>
