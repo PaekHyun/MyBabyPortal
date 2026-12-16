@@ -9,6 +9,7 @@
 - **Miniforge**(또는 Anaconda) 설치 — `conda` 사용 가능
 - Python **3.12 권장**(3.10~3.12 무난)
 - (선택) 구글 캘린더 연동 → 먼저 [GoogleCalendar-Setup.md](docs/GoogleCalendar-Setup.md) 참고
+- (선택) 영어 발음평가(Azure Speech) → SDK 설치 + 키 필요, **§12** 참고 (미설치면 녹음·채점이 STT 참조점수로 폴백)
 
 ---
 
@@ -181,6 +182,7 @@ MyBabyPortal/    # 저장소 루트(python serve.py)
 | 폰에서 https로 강제 이동 | 평문 http 대신 **`python serve.py https`** 사용(§3 ②-b) |
 | 캘린더가 느림 | 날짜 필터가 적용되는지 확인(이미 최적화됨). 구글 동기화는 🔄 버튼 사용 |
 | 구글 동기화 실패 | [GoogleCalendar-Setup.md](docs/GoogleCalendar-Setup.md) §7(문제 해결) |
+| 발음평가에 "Speech SDK 미설치" | `conda activate mybabyportal` → `pip install azure-cognitiveservices-speech` → 서버 재시작 (§12) |
 | 포트 충돌 | `PORTAL_PORT` 환경변수로 다른 포트 지정 |
 
 ---
@@ -232,6 +234,18 @@ python -c "import cv2; print('cv2', cv2.__version__)"
 3. 저장 후 서버 재시작
 
 > 우선순위: **설정 화면 입력 > `_cred_key.json`**. `data/` 는 git 제외입니다.
+
+### Azure 발음평가 — SDK 설치 (실채점에 필요)
+`azure_speech` 키만으로는 부족합니다 — **서버 환경에 Speech SDK 패키지가 설치**되어 있어야 합니다:
+```bash
+conda activate mybabyportal
+pip install azure-cognitiveservices-speech
+python -c "import azure.cognitiveservices.speech; print('OK')"    # 설치 확인
+```
+- **미설치면**: 영어 학습 녹음·채점이 **Groq Whisper STT "참조 점수"** + LLM 피드백으로 자동 폴백됩니다(결과 카드에 "참고: Speech SDK 미설치" 표시) — 포털 자체는 정상 동작합니다.
+- **설치 후**: 서버를 재시작하고 **설정(⚙️) → 영어**에서 발음평가 엔진을 **azure**로. 다시 녹음 → 결과 카드가 Azure(종합 PronScore + Accuracy/Fluency/Completeness/Prosody 4차원 + 단어별 ErrorType·음소)로 바뀝니다.
+- 설치 후 "인식 취소(Authentication error 401)"이 뜨면 키·리전 문제입니다(SDK 설치는 정상).
+- 전체 아키텍처·폴백 체인·제약: [docs/Module6_녹음채점.md](docs/Module6_녹음채점.md) §9(프로덕션 설정).
 
 
 ---
