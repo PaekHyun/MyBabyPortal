@@ -341,7 +341,7 @@ function renderAssessResult(r, ref, refLabel) {
       }).join(" ")}</div>
       <div class="muted" style="font-size:12px;margin-top:2px">초록=좋음 · 노랑=어색함 · 빨강=오발음 · 🔍=음소별 점수</div>` : "";
   const rec = r.recognized ? `<div class="muted" style="margin-top:8px;font-size:13px">🗣 인식된 말: "${esc(r.recognized)}"</div>` : "";
-  const fb = r.feedback ? `<div style="margin-top:8px;padding:8px 10px;background:#fdf6e3;border-radius:8px">🤖 ${nl2br(r.feedback)}</div>` : "";
+  const fb = r.feedback ? `<div style="margin-top:8px;padding:8px 10px;background:#fdf6e3;border-radius:8px;font-size:${_cfg.en_fb_font_size || 18}px;line-height:${lhOf(_cfg.en_fb_line_height)}">🤖 ${nl2br(r.feedback)}</div>` : "";
   const note = (!isAzure && r.note) ? `<div class="muted" style="margin-top:6px;font-size:12px">참고: ${esc(r.note)}</div>` : "";
   box.innerHTML = `<div class="card" style="background:#fffdf5">${badge}${bars}${chips}${rec}${fb}${note}
     <div class="row" style="margin-top:8px"><button class="ghost" id="enAgainRec">🎙 다시 녹음</button></div></div>`;
@@ -372,7 +372,7 @@ async function loadHistory(p) {
         ${a.has_audio ? `<button class="ghost" data-play="${a.id}" title="다시 듣기">▶</button>` : ""}
         <button class="ghost" data-del="${a.id}" title="삭제">✕</button>
       </div>
-      ${a.correction ? `<div data-fb title="클릭하면 전체 보기/접기" style="font-size:12px;color:#8a7a66;margin:2px 0 0 100px;cursor:pointer;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">💬 ${esc(a.correction)}</div>` : ""}
+      ${a.correction ? `<div data-fb title="클릭하면 전체 보기/접기" style="font-size:${_cfg.en_fb_font_size || 18}px;line-height:${lhOf(_cfg.en_fb_line_height)};color:#8a7a66;margin:2px 0 0 100px;cursor:pointer;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">💬 ${esc(a.correction)}</div>` : ""}
     </div>`).join("") + `</div>`;
   box.querySelectorAll("[data-play]").forEach((b) => b.onclick = () => playAttempt(b.dataset.play));
   box.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {

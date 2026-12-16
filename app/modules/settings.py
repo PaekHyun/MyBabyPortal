@@ -103,6 +103,20 @@ def en_ko_font_size() -> int:
     return max(14, min(40, v))
 
 
+def en_fb_font_size() -> int:
+    """녹음 결과 피드백 글자 크기(px) — 기본 18, 14~40 클램프."""
+    try:
+        v = int(float(_get("en_fb_font_size") or 18))
+    except Exception:  # noqa: BLE001
+        v = 18
+    return max(14, min(40, v))
+
+
+def en_fb_line_height() -> float:
+    """녹음 결과 피드백 줄간격 — 기본 1.8."""
+    return _lh_en("en_fb_line_height", 1.8)
+
+
 # ── 그림 보고 말하기(describe_picture) — 단계 프롬프트 설정 ──────────────────────
 # 역할 + 단계별 지침 + 공통 규칙을 조합해 시스템 프롬프트를 만든다(설정→영어→그림 단계 프롬프트).
 # 6~10단계는 기본 미사용 — 프롬프트를 채우고 "사용 단계 수"를 올리면 사용한다.
@@ -281,6 +295,7 @@ def get_settings():
             "pa_line_height": pa_line_height(), "bd_line_height": bd_line_height(),
             "en_line_height": en_line_height(), "en_ko_line_height": en_ko_line_height(),
             "en_ko_font_size": en_ko_font_size(),
+            "en_fb_font_size": en_fb_font_size(), "en_fb_line_height": en_fb_line_height(),
             "en_tts_voice": en_tts_voice(), "en_tts_rate": en_tts_rate(),
             "en_wrap_pages": en_wrap_pages(),
             "kid_crop_default": kid_crop_default(),
@@ -369,7 +384,7 @@ def update_settings(payload: dict):
         _set("board_authors", json.dumps(authors, ensure_ascii=False))
         changed["board_authors"] = authors
 
-    for key in ("pa_line_height", "bd_line_height", "en_line_height", "en_ko_line_height"):
+    for key in ("pa_line_height", "bd_line_height", "en_line_height", "en_ko_line_height", "en_fb_line_height"):
         if key in payload:
             try:
                 v = round(float(payload[key]), 2)
@@ -388,6 +403,15 @@ def update_settings(payload: dict):
         v = max(14, min(40, v))
         _set("en_ko_font_size", str(v))
         changed["en_ko_font_size"] = v
+
+    if "en_fb_font_size" in payload:
+        try:
+            v = int(float(payload["en_fb_font_size"]))
+        except Exception:  # noqa: BLE001
+            raise HTTPException(400, "글자 크기가 올바르지 않습니다")
+        v = max(14, min(40, v))
+        _set("en_fb_font_size", str(v))
+        changed["en_fb_font_size"] = v
 
     if "en_wrap_pages" in payload:
         _set("en_wrap_pages", "1" if payload["en_wrap_pages"] in (True, "1", 1, "true") else "0")

@@ -39,7 +39,7 @@ export const view = () => $("#view");
 
 // 설정값(줄간격 등) 전역 캐시 — ES 모듈에서는 import 바인딩을 재대입할 수 없으므로
 // 객체를 제자리에서 Object.assign 으로 갱신한다(공유 참조라 모든 모듈에 즉시 반영됨).
-export const _cfg = { pa_line_height: 1.6, bd_line_height: 1.6, en_line_height: 1.8, en_ko_line_height: 1.8, en_ko_font_size: 22, en_wrap_pages: 0, pic_level_count: 5 };
+export const _cfg = { pa_line_height: 1.6, bd_line_height: 1.6, en_line_height: 1.8, en_ko_line_height: 1.8, en_ko_font_size: 22, en_fb_font_size: 18, en_fb_line_height: 1.8, en_wrap_pages: 0, pic_level_count: 5 };
 export async function loadCfg() { try { const s = await api("/settings"); Object.assign(_cfg, s); } catch (e) {} }
 export const lhOf = (v) => (v || 1.6).toString().replace(/[^0-9.]/g, "") || "1.6";
 
