@@ -363,19 +363,28 @@ async function loadHistory(p) {
   catch (e) { box.innerHTML = ""; return; }
   if (!rows.length) { box.innerHTML = ""; return; }
   box.innerHTML = `<div class="card"><h3>📜 지난 시도시 (${rows.length})</h3>` +
-    rows.map((a) => `<div class="row" style="align-items:center;gap:8px;padding:3px 0">
-      <span class="muted" style="font-size:12px;width:92px">${esc((a.created_at || "").slice(5, 16).replace("T", " "))}</span>
-      <span class="tag" style="font-size:12px">${a.mode === "picture" ? "🖼" : "📖"} ${a.source === "azure" ? "Azure" : "참조"}</span>
-      <b style="width:44px;font-size:13px">${a.score != null ? a.score + "점" : "-"}</b>
-      <span class="muted" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px" title="${esc(a.recognized_text || "")}">${esc(a.recognized_text || "(인식 없음)")}</span>
-      ${a.has_audio ? `<button class="ghost" data-play="${a.id}" title="다시 듣기">▶</button>` : ""}
-      <button class="ghost" data-del="${a.id}" title="삭제">✕</button>
+    rows.map((a) => `<div style="padding:4px 0">
+      <div class="row" style="align-items:center;gap:8px">
+        <span class="muted" style="font-size:12px;width:92px">${esc((a.created_at || "").slice(5, 16).replace("T", " "))}</span>
+        <span class="tag" style="font-size:12px">${a.mode === "picture" ? "🖼" : "📖"} ${a.source === "azure" ? "Azure" : "참조"}</span>
+        <b style="width:44px;font-size:13px">${a.score != null ? a.score + "점" : "-"}</b>
+        <span class="muted" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px" title="${esc(a.recognized_text || "")}">${esc(a.recognized_text || "(인식 없음)")}</span>
+        ${a.has_audio ? `<button class="ghost" data-play="${a.id}" title="다시 듣기">▶</button>` : ""}
+        <button class="ghost" data-del="${a.id}" title="삭제">✕</button>
+      </div>
+      ${a.correction ? `<div data-fb title="클릭하면 전체 보기/접기" style="font-size:12px;color:#8a7a66;margin:2px 0 0 100px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">💬 ${esc(a.correction)}</div>` : ""}
     </div>`).join("") + `</div>`;
   box.querySelectorAll("[data-play]").forEach((b) => b.onclick = () => playAttempt(b.dataset.play));
   box.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
     if (!confirm("이 시도시 이력을 삭제할까요? (녹음 파일도 함께 삭제돼요)")) return;
     try { await api(`/english/attempts/${b.dataset.del}`, { method: "DELETE" }); loadHistory(p); }
     catch (e) { alert("삭제 실패: " + (e.message || e)); }
+  });
+  // 피드백 행 — 클릭하면 한 줄 말 해제(전체 보기) / 다시 클릭하면 접기
+  box.querySelectorAll("[data-fb]").forEach((el) => el.onclick = () => {
+    const clamped = el.style.whiteSpace === "nowrap";
+    el.style.whiteSpace = clamped ? "pre-wrap" : "nowrap";
+    el.style.overflow = clamped ? "visible" : "hidden";
   });
 }
 

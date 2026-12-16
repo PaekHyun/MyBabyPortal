@@ -40,7 +40,8 @@
       ▼
 [브라우저] 결과 카드 renderAssessResult()
       PronScore 배지 + 4차원 막대 + 단어 색 칩(🔍 음소 상세) + 인식 텍스트 + 🤖 피드백 + 다시 녹음
-      하단 📜 지난 시도시 카드 (▶ 다시 듣기 / ✕ 삭제)
+      하단 📜 지난 시도시 카드 (▶ 다시 듣기 / ✕ 삭제 — 삭제 시 녹음 파일도 함께 삭제,
+      각 행 아래 💬 피드백 1줄 표시·클릭하면 전체 보기)
 ```
 
 ---
@@ -167,7 +168,7 @@
 
 | 메서드·경로 | 동작 |
 | --- | --- |
-| `GET /english/attempts?page_id=&mode=&limit=` | 목록(최대 100, 기본 20) — `has_audio` 포함, `audio_path` 미노출. 학습 화면은 page_id별 최대 10건 |
+| `GET /english/attempts?page_id=&mode=&limit=` | 목록(최대 100, 기본 20) — `correction`(시도별 저장 피드백)·`has_audio` 포함, `audio_path` 미노출. 학습 화면은 page_id별 최대 10건 |
 | `GET /english/attempts/{id}/audio` | WAV 서빙(**▶ 다시 듣기**) — 없으면 404 |
 | `DELETE /english/attempts/{id}` | 행 + 오디오 파일 동시 삭제(**✕ 삭제**, confirm 후 호출) — 없으면 404 |
 
