@@ -23,6 +23,7 @@ export async function enManage() {
   const books = await api(`/english/books?kind=${kind}`);
   const isPic = kind === "picture";
   const body = $("#enBody");
+  if (!body) return;   // await 중 화면이 다른 탭으로 바뀌면 DOM이 사라짐 — null 오류 방지
   body.innerHTML = `
     <div class="row" style="margin-bottom:10px"><span class="muted">자료 종류</span>
       <select id="enManKind" style="width:230px">
@@ -88,6 +89,7 @@ export async function enManage() {
   async function renderBookPages(selBook) {
     const bks = (await api(`/english/books?kind=${kind}`)).books || [];
     const box = $("#enPagesBox");
+    if (!box) return;   // 업로드 처리 중 화면 이탈 — DOM이 사라짐 (null 오류 방지)
     if (!bks.length) { box.innerHTML = `<h3>페이지</h3><div class="muted">위에서 책을 먼저 추가하세요.</div>`; return; }
     const bid = selBook || bks[0].id;
     const pgs = (await api(`/english/pages?book_id=${bid}`)).pages || [];
@@ -128,6 +130,7 @@ export async function enManage() {
   // 시리즈 > 책 > 페이지 트리(모두 기본 접힘). 페이지 선택 → AI 단계별 읽어주기.
   async function renderTree() {
     const box = $("#enManTree");
+    if (!box) return;   // await 중 화면 이탈 — DOM이 사라짐 (null 오류 방지)
     const ser = (await api(`/english/series?kind=${kind}`)).series.slice().sort((x, y) => (x.name || "").localeCompare(y.name || ""));
     const bks = (await api(`/english/books?kind=${kind}`)).books.slice().sort((x, y) => (x.name || "").localeCompare(y.name || ""));
     const rows = [];

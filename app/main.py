@@ -33,6 +33,18 @@ for r in (home, calendar, diary_kid, diary_parents, progress, english, board, no
 app.include_router(favicon_router)
 
 
+# 프론트 JS/CSS/HTML은 항상 재검증(no-cache) — 브라우저가 낡은 ES 모듈을 붙잡지 않게 한다.
+# main.js?v=N 버스트는 import되는 모듈(./settings.js 등) 캐시를 못 잡아서, 낡은 저장 로직이
+# 남으면 "설정이 안 반영됨"류 문제가 재발한다. no-cache = 변경 시에만 새 본문(304 재검증), LAN에선 무해.
+@app.middleware("http")
+async def _fresh_frontend(request, call_next):
+    response = await call_next(request)
+    ct = response.headers.get("content-type", "")
+    if ct.startswith(("text/javascript", "text/css", "text/html")):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 # ── 주기 자동 동기화(구글 → 로컬) ──────────────────
 # 서버가 켜져 있는 동안 background task 가 sync_minutes(기본 10분)마다 동기화한다.
 _sync_task = None

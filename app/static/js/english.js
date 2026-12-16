@@ -36,6 +36,7 @@ async function enLearn() {
   const st = await api("/settings").catch(() => ({}));
   Object.assign(_cfg, st);
   const body = $("#enBody");
+  if (!body) return;   // await 중 화면이 다른 탭으로 바뀌면 DOM이 사라짐 — null 오류 방지
   body.innerHTML = `<div class="row" style="margin-bottom:12px" id="enModeTabs"></div><div id="enModeBody"></div>`;
   const tabs = $("#enModeTabs");
   for (const [k, label] of [["read", "📖 따라 읽기"], ["picture", "🖼 그림 보고 말하기"], ["vocab", "📓 단어장"]]) {
@@ -57,6 +58,7 @@ async function enPages(st) {
   books.books.sort((x, y) => (x.name || "").localeCompare(y.name || ""));
   const gam = await api("/english/gamification");
   const body = $("#enModeBody");
+  if (!body) return;   // await 중 화면 이탈 — DOM이 사라짐 (null 오류 방지)
   const list = pages.pages;
   const speakingOn = !!st.speaking_available;
   if (!list.length) {
@@ -208,6 +210,7 @@ function applyPicMask() {
 async function enVocab(st) {
   const vocab = await api("/english/vocabulary");
   const body = $("#enModeBody");
+  if (!body) return;   // await 중 화면 이탈 — DOM이 사라짐 (null 오류 방지)
   const words = vocab.vocabulary || [];
   const groups = {};
   for (const w of words) {

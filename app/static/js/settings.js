@@ -29,12 +29,13 @@ export async function viewSettings() {
     <div class="row" style="margin-bottom:12px" id="setTabs"></div>
     <div id="setBody"></div>`;
   const tabs = $("#setTabs");
+  const body = $("#setBody");
+  if (!tabs || !body) return;   // await 중 다른 화면으로 들어가면 DOM이 사라짐 — null 오류 방지
   for (const [k, label] of SET_MODULES) {
     const b = el(`<button class="${k === _setTab ? "active" : ""}">${label}</button>`);
     b.onclick = () => { _setTab = k; viewSettings(); };
     tabs.appendChild(b);
   }
-  const body = $("#setBody");
   if (_setTab === "general") {
     body.innerHTML = `<div class="card"><h3>💾 설정 파일 (JSON) — 다른 PC에서 똑같이 사용</h3>
       <div class="muted">설정은 서버 데이터베이스의 <b>settings 테이블(data/portal.db)</b>에 저장됩니다. 비밀값(API 키)은 <b>data/secrets/_cred_key.json</b> 파일에 따로 저장되며(git 제외) 내보내기에 <b>포함되지 않습니다</b>. 내보내기 파일은 <b>브라우저 다운로드 폴더</b>(기록: Ctrl+J)에 저장됩니다.</div>
