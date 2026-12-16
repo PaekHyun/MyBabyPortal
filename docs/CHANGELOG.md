@@ -4,7 +4,28 @@
 > 각 날짜의 **핵심** 요약과 함께 커밋 해시·제목 원문을 그대로 나열합니다.
 > 모듈별 상세 설계·구현 현황은 `docs/Module*.md`가 기준이며, 이 문서는 이력 색인입니다.
 >
-> 마지막 업데이트: 2026-12-15 · 총 102커밋
+> 마지막 업데이트: 2026-12-16 · 총 106커밋
+
+---
+
+## 2026-12-16 (4커밋)
+
+**핵심**
+
+- **작업 중 화면 이동 시 null DOM 오류 제거(onchange/innerHTML)**: 비동기 작업(업로드·OCR 등) 도중 다른 화면으로 가면 `route()`가 `view.innerHTML`을 교체 → 이전 모듈의 이어가기가 사라진 DOM 참조 → "Cannot set properties of null" 오류. `if (!x) return;` 가드 추가: enLearn/enPages/enVocab(english.js)·enManage/renderBookPages/renderTree(english-manage.js)·viewSettings(settings.js)
+- **낡은 JS 캐시 방지**: `main.js?v=N` 버스트가 import 모듈(./settings.js 등)까지 못 닿던 공백 → main.py에 `_fresh_frontend` 미들웨어 추가(JS/CSS/HTML 응답 `Cache-Control: no-cache`, 304 재검증 — LAN에선 무해, 낡은 저장 로직 잔존 근본 차단)
+- **LLM 공통 1순위 '강제로 groq' 착시 해소**: DB 저장값이 none/빈값이면 시크릿 파일 엔진을 쓰는 것(설계)인데 화면이 설명하지 않던 문제 → GET /settings에 `english_llm_engine_src`(db/file) 추가 + 설정 화면 공통 탭에 "⚠ 시크릿 파일 엔진 사용 중 — 저장하면 DB 값이 우선" 안내. 저장 왕복 실측 정상(PUT ollama → 반영 → 안내 사라짐)
+- **Azure Speech 키 테스트 버튼**: `POST /settings/test-azure`(TTS 합성 1회, **저장 안 함**, 키 빈칸 = 저장된 키 사용) — 설정→영어 발음평가 행에 🧪 키 테스트(200=정상 / 401=키 거부 / 기타=리전·네트워크 확인). 실 Azure 실측: 가짜 키 → 0.3초 만에 "❌ 키가 거부되었습니다(401)"
+- **영어 학습 녹음 연결**: 🎙 녹음 시작 스텁 → 실제 녹음 대화상자(recorder.js 공용): ● 시작 / ■ 정지 + **무음 3초 지속 시 자동 정지**(Web Audio RMS 임계치 0.012 — 아이/부모 일기 녹음도 동일 개선). 채점 파이프라인(STT/Azure 평가)은 미구현 → 녹음 후 "완료" 안내만(음성 저장 안 함)
+- **일기 음성 삭제**: 아이/부모 일기 수정창에서 각 음성 옆 ✕ 버튼 → 확인 → **즉시 삭제**(`DELETE /media/{mid}`) — 기존엔 음성 삭제 UI가 없었음(백엔드 API는 정상이었음)
+- **아이 일기 대표그림 저장 수정**: 저장 시 **고른 대표 값을 항상 전송**(`POST /entries/{id}/cover`) — 예전엔 대표가 **삭제된 경우에만** 전송해서 대표만 바꿔도 저장이 무시됐음(이제 부모 일기와 동일 동작)
+- **docs**: Module6 §15.10 / Module11(테스트 버튼·엔진 출처 안내) / Module3 §9+§19 / Module4 / 프론트엔드-모듈화-기록 §6+§7(null DOM 가드 규칙)
+
+**전체 커밋**
+
+- `41dc425` fix(일기): 음성 삭제 버튼 추가 + 아이 일기 대표그림 저장 수정
+- `bdd996d` fix(영어+설정): LLM 엔진 출처 안내 + Azure 키 테스트 + 영어 녹음 정지/무음 자동정지
+- `1b907fc` fix(공용): 작업 중 화면 이동 시 null DOM 오류 제거 + 프론트 캐시 방지
 
 ---
 
