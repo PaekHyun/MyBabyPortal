@@ -61,6 +61,7 @@ async function openParentDialog(dateStr, editId) {
   dateStr = e.diary_date || dateStr;   // 기존 일기는 원래 날짜 유지
   const photos = (edit?.media || []).filter((m) => m.kind === "photo");
   const voices = (edit?.media || []).filter((m) => m.kind === "voice");
+  const videos = (edit?.media || []).filter((m) => m.kind === "video");
   const coverId = e.cover_media_id;
   let coverSel = coverId || (photos[0] ? photos[0].id : null);   // 대표그림 선택값
   const dlg = el(`<dialog><div class="body">
@@ -75,8 +76,9 @@ async function openParentDialog(dateStr, editId) {
     <textarea id="paBody" placeholder="오늘의 기록" style="margin-top:8px">${esc(e.body || "")}</textarea>
     ${photos.length ? `<div class="imggrid" style="margin-top:8px">${photos.map((mm) => `<div class="kid-photo"><img class="thumb" data-src="${API}/diary-parents/media/${mm.id}" src="${API}/diary-parents/media/${mm.id}"><div class="kid-photo-bar"><label class="tag"><input type="radio" name="paCover" data-pcover="${mm.id}" ${mm.id === coverId ? "checked" : ""} style="width:auto"> 대표</label><button class="ghost" data-pdel="${mm.id}" title="삭제(저장 시 반영)">✕</button></div></div>`).join("")}</div>` : ""}
     ${voices.length ? `<div style="margin-top:6px">${voices.map((x) => `<div class="row" style="gap:6px;align-items:center;margin-bottom:4px"><audio controls src="${API}/diary-parents/media/${x.id}"></audio><button class="ghost" data-pvdel="${x.id}" title="이 음성 삭제(즉시)" style="color:var(--warn)">✕</button></div>`).join("")}</div>` : ""}
-    <div class="muted" style="margin-top:8px">사진·음성 첨부</div>
-    <input type="file" accept="image/*" multiple id="paFiles" style="margin-top:4px" />
+    ${videos.length ? `<div style="margin-top:6px">${videos.map((x) => `<div class="row" style="gap:6px;align-items:center;margin-bottom:6px"><video controls preload="metadata" src="${API}/diary-parents/media/${x.id}" style="max-width:100%;max-height:240px;border-radius:10px"></video><button class="ghost" data-pvid="${x.id}" title="이 영상 삭제(즉시)" style="color:var(--warn)">✕</button></div>`).join("")}</div>` : ""}
+    <div class="muted" style="margin-top:8px">사진·음성·영상 첨부</div>
+    <input type="file" accept="image/*,video/*" multiple id="paFiles" style="margin-top:4px" />
     <div class="row" style="margin-top:10px">
       <button class="ghost" id="paRec">🎙 음성</button>
       ${editId ? `<button class="ghost" id="paDel" style="color:var(--warn)">삭제</button>` : ""}
@@ -138,6 +140,13 @@ async function openParentDialog(dateStr, editId) {
   dlg.querySelectorAll("[data-pvdel]").forEach((b) => b.onclick = async () => {
     if (!confirm("이 음성을 삭제할까요? (복구할 수 없습니다)")) return;
     try { await api(`/diary-parents/media/${b.dataset.pvdel}`, { method: "DELETE" }); }
+    catch (e) { alert("삭제 실패: " + (e.message || e)); return; }
+    dlg.remove(); viewParents(); openParentDialog(dateStr, editId);
+  });
+  // 영상 삭제: 즉시 삭제(음성과 동일)
+  dlg.querySelectorAll("[data-pvid]").forEach((b) => b.onclick = async () => {
+    if (!confirm("이 영상을 삭제할까요? (복구할 수 없습니다)")) return;
+    try { await api(`/diary-parents/media/${b.dataset.pvid}`, { method: "DELETE" }); }
     catch (e) { alert("삭제 실패: " + (e.message || e)); return; }
     dlg.remove(); viewParents(); openParentDialog(dateStr, editId);
   });

@@ -104,6 +104,49 @@ def save_upload(module: str, filename: str, data: bytes, *parts: str) -> dict:
     }
 
 
+_VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".m4v", ".3gp", ".3g2",
+               ".flv", ".wmv", ".mpg", ".mpeg", ".ogv"}
+
+
+def is_video(filename: str, content_type: str | None = None) -> bool:
+    """영상 파일 판별 — content_type 우선, 없으면 확장자. (.webm은 음성으로 간주)"""
+    ct = (content_type or "").split(";")[0].strip().lower()
+    if ct.startswith("video/"):
+        return True
+    return Path(filename or "").suffix.lower() in _VIDEO_EXTS
+
+
+async def save_upload_stream(module: str, filename: str, uf, *parts,
+                             mime: str | None = None, chunk: int = 1 << 20) -> dict:
+    """대용량 파일(영상 등)을 청크 단위로 디스크에 저장 — 메모리에 통째로 올리지 않는다.
+
+    save_upload과 동일한 메타(rel_path/bytes/sha256/mime)를 반환. 용량 제한 없는
+    업로드(2026-12-16 일기 영상 첨부)에서 RAM 안전을 위해 사용.
+    """
+    d = rel_dir(module, *parts)
+    folder = config.FILES_DIR / d
+    folder.mkdir(parents=True, exist_ok=True)
+    uid = uuid.uuid4().hex[:8]
+    fname = f"{uid}_{safe_name(filename)}"
+    fp = folder / fname
+    h = hashlib.sha256()
+    n = 0
+    try:
+        await uf.seek(0)
+    except Exception:  # noqa: BLE001
+        pass
+    with open(fp, "wb") as out:
+        while True:
+            buf = await uf.read(chunk)
+            if not buf:
+                break
+            out.write(buf)
+            h.update(buf)
+            n += len(buf)
+    return {"rel_path": f"{d}/{fname}", "bytes": n,
+            "sha256": h.hexdigest(), "mime": mime or guess_mime(fname)}
+
+
 def guess_mime(filename: str) -> str:
     ext = Path(filename).suffix.lower()
     return {
@@ -111,6 +154,11 @@ def guess_mime(filename: str) -> str:
         ".webp": "image/webp", ".gif": "image/gif", ".heic": "image/heic",
         ".webm": "audio/webm", ".m4a": "audio/mp4", ".wav": "audio/wav",
         ".mp3": "audio/mpeg", ".pdf": "application/pdf",
+        # 영상(2026-12-16 일기 영상 첨부): .webm은 녹음 음성(audio/webm) 유지
+        ".mp4": "video/mp4", ".mov": "video/quicktime", ".avi": "video/x-msvideo",
+        ".mkv": "video/x-matroska", ".m4v": "video/x-m4v", ".3gp": "video/3gpp",
+        ".3g2": "video/3gpp2", ".flv": "video/x-flv", ".wmv": "video/x-ms-wmv",
+        ".mpg": "video/mpeg", ".mpeg": "video/mpeg", ".ogv": "video/ogg",
     }.get(ext, "application/octet-stream")
 
 

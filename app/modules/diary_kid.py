@@ -3,6 +3,8 @@
 - 업로드 시 서버가 (가능하면) 원근 보정 크롭. cv2/PerspectiveCrop이 없으면 원본만 저장
   (crop_status='original_only').
 - 음성은 파일로 저장(경로만 DB). AI 대화 가이드는 후속 단계(지금은 자리만).
+- 영상 첨부(2026-12-16): role='video', 청크 스트리밍 저장(용량 제한 없음 — RAM 안전),
+  크롭/썸네일/자동대표 제외, 재생은 <video>(FileResponse — Range 206 지원).
 """
 from __future__ import annotations
 
@@ -328,6 +330,17 @@ async def upload_images(eid: int, files: list[UploadFile] = File(...), crop: boo
         raise HTTPException(404, "entry not found")
     saved, crop_ok = [], False
     for uf in files:
+        fname = uf.filename or "img.jpg"
+        ctype = (uf.content_type or "").split(";")[0].strip().lower()
+        if utils.is_video(fname, ctype):
+            # 영상: 청크 스트리밍 저장(용량 제한 없음 — RAM 안전), 크롭/썸네일/그룹 없음
+            meta = await utils.save_upload_stream("diary-kid", fname, uf, str(eid), mime=ctype or None)
+            with db.tx() as c:
+                c.execute("INSERT INTO diary_kid_media(entry_id, role, rel_path, mime, bytes, created_at) "
+                          "VALUES (?,?,?,?,?,?)",
+                          (eid, "video", meta["rel_path"], ctype or meta["mime"], meta["bytes"], utils.now_iso()))
+            saved.append({"role": "video", "rel_path": meta["rel_path"]})
+            continue
         data = await uf.read()
         gid = uuid.uuid4().hex[:12]     # 같은 업로드(원본+크롭+썸네일) 묶음 키
         meta = utils.save_upload("diary-kid", uf.filename or "img.jpg", data, str(eid))
@@ -364,7 +377,7 @@ async def upload_images(eid: int, files: list[UploadFile] = File(...), crop: boo
     # 대표그림이 없으면, 이 일기의 첫 사진을 자동 대표으로 지정
     row = db.query_one("SELECT cover_media_id FROM diary_kid_entries WHERE id=?", (eid,))
     if row is not None and not row["cover_media_id"]:
-        first = db.query_one("SELECT id FROM diary_kid_media WHERE entry_id=? AND role!='voice' "
+        first = db.query_one("SELECT id FROM diary_kid_media WHERE entry_id=? AND role NOT IN ('voice','video') "
                              "ORDER BY id ASC LIMIT 1", (eid,))
         if first:
             with db.tx() as c:
@@ -377,7 +390,7 @@ async def upload_images(eid: int, files: list[UploadFile] = File(...), crop: boo
 
 @router.delete("/media/{mid}")
 def delete_media(mid: int):
-    """업로드한 사진/음성 삭제. 사진은 같은 업로드(원본+크롭+썸네일; group_id)를 함께 삭제한다."""
+    """업로드한 사진/음성/영상 삭제. 사진은 같은 업로드(원본+크롭+썸네일; group_id)를 함께 삭제한다."""
     row = db.query_one("SELECT * FROM diary_kid_media WHERE id = ?", (mid,))
     if not row:
         raise HTTPException(404, "media not found")
@@ -406,7 +419,7 @@ def set_cover(eid: int, payload: dict):
     if mid in ("", 0, "0"):
         mid = None
     if mid is not None:
-        m = db.query_one("SELECT id FROM diary_kid_media WHERE id=? AND entry_id=?", (mid, eid))
+        m = db.query_one("SELECT id FROM diary_kid_media WHERE id=? AND entry_id=? AND role NOT IN ('voice','video')", (mid, eid))
         if not m:
             raise HTTPException(400, "해당 일기의 사진이 아닙니다")
     with db.tx() as c:
@@ -441,6 +454,12 @@ def serve_media(mid: int):
     if not row:
         raise HTTPException(404, "media not found")
     try:
+        if (row["mime"] or "").startswith("video/"):
+            # 영상: FileResponse 스트리밍 + Range(206) — 대용량 파일 탐색(2026-12-16)
+            fp = utils.abs_path(row["rel_path"])
+            if not fp.exists():
+                raise FileNotFoundError(row["rel_path"])
+            return FileResponse(fp, media_type=row["mime"])
         return utils.file_response(row["rel_path"], row["mime"])
     except FileNotFoundError:
         raise HTTPException(404, "file missing")

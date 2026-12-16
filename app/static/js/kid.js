@@ -8,7 +8,7 @@ import { recordDialog, uploadVoice } from "./recorder.js";
 function kidPhotoGroups(media, coverId) {
   const g = {};
   for (const m of (media || [])) {
-    if (m.role === "voice") continue;
+    if (m.role === "voice" || m.role === "video") continue;
     const k = m.group_id || ("solo" + m.id);
     (g[k] = g[k] || []).push(m);
   }
@@ -32,7 +32,7 @@ export async function viewKid() {
   for (const e of entries) (byDate[e.diary_date] = byDate[e.diary_date] || []).push(e);
   const cells = buildCells(y, m, sel, (ds) => {
     const list = byDate[ds] || [];
-    const kids = list.slice(0, 2).map((e) => `<div class="ev" data-open="${e.id}" title="${esc(e.title || "")}">🖍 ${esc(e.title || "일기")}${(e.media || []).some((x) => x.role === "voice") ? " 🎙" : ""}</div>`).join("");
+    const kids = list.slice(0, 2).map((e) => `<div class="ev" data-open="${e.id}" title="${esc(e.title || "")}">🖍 ${esc(e.title || "일기")}${(e.media || []).some((x) => x.role === "voice") ? " 🎙" : ""}${(e.media || []).some((x) => x.role === "video") ? " 🎬" : ""}</div>`).join("");
     return kids + (list.length > 2 ? `<div class="tag">+${list.length - 2}</div>` : "");
   });
   const dayList = byDate[sel] || [];
@@ -45,7 +45,7 @@ export async function viewKid() {
       : `<span class="muted">사진 없음</span>`;
     return `<li data-open="${e.id}" style="cursor:pointer"><div class="kid-cover"><b>${esc(e.title || "그림일기")}</b></div>
       <div class="kid-imgs">${imgHtml}</div>
-      <span class="tag">${(e.media || []).some((x) => x.role === "voice") ? "🎙 음성" : ""}</span></li>`;
+      <span class="tag">${(e.media || []).some((x) => x.role === "voice") ? "🎙 음성 " : ""}${(e.media || []).some((x) => x.role === "video") ? "🎬 영상" : ""}</span></li>`;
   }).join("") || `<li class="muted">이 날의 일기 없음</li>`;
   v.innerHTML = `
     ${calBar("kid", y, m)}
@@ -79,6 +79,7 @@ async function openKid(id, draftDate) {
   if (!isNew) e = await api(`/diary-kid/entries/${id}`);
   let dateStr = e.diary_date || draftDate || today();   // 기존 일기는 원래 날짜 유지(수정 가능하도록 let)
   const voices = (e.media || []).filter((m) => m.role === "voice");
+  const videos = (e.media || []).filter((m) => m.role === "video");
   const groups = kidPhotoGroups(e.media, e.cover_media_id);
   const pendingDel = new Set();   // 저장 시 삭제할 사진(그룹)
   let coverSel = (groups.find((g) => g.isCover) || {}).disp ? groups.find((g) => g.isCover).disp.id : null;
@@ -93,7 +94,7 @@ async function openKid(id, draftDate) {
       <input type="date" id="kidDate" style="width:160px" value="${dateStr}" /></div>
     <div class="imggrid" style="margin-top:10px">${groupHtml}</div>
     <div class="row" style="margin-top:8px">
-      <input type="file" accept="image/*" multiple id="kidImgs" style="flex:1" />
+      <input type="file" accept="image/*,video/*" multiple id="kidImgs" style="flex:1" />
       <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="kidCrop" style="width:auto" ${_cfg.kid_crop_default ? "checked" : ""}> 원근 보정</label>
     </div>
     <textarea id="kidNote" placeholder="메모" style="margin-top:8px">${esc(e.note || "")}</textarea>
@@ -104,6 +105,7 @@ async function openKid(id, draftDate) {
       <button class="ghost" id="kidClose">닫기</button>
     </div>
     ${voices.length ? `<div style="margin-top:8px">${voices.map((x) => `<div class="row" style="gap:6px;align-items:center;margin-bottom:4px"><audio controls src="${API}/diary-kid/media/${x.id}"></audio><button class="ghost" data-kvdel="${x.id}" title="이 음성 삭제(즉시)" style="color:var(--warn)">✕</button></div>`).join("")}</div>` : ""}
+    ${videos.length ? `<div style="margin-top:8px">${videos.map((x) => `<div class="row" style="gap:6px;align-items:center;margin-bottom:6px"><video controls preload="metadata" src="${API}/diary-kid/media/${x.id}" style="max-width:100%;max-height:240px;border-radius:10px"></video><button class="ghost" data-kvid="${x.id}" title="이 영상 삭제(즉시)" style="color:var(--warn)">✕</button></div>`).join("")}</div>` : ""}
   </div></dialog>`);
   document.body.appendChild(dlg); dlg.showModal();
 
@@ -160,6 +162,13 @@ async function openKid(id, draftDate) {
   dlg.querySelectorAll("[data-kvdel]").forEach((b) => b.onclick = async () => {
     if (!confirm("이 음성을 삭제할까요? (복구할 수 없습니다)")) return;
     try { await api(`/diary-kid/media/${b.dataset.kvdel}`, { method: "DELETE" }); }
+    catch (e) { alert("삭제 실패: " + (e.message || e)); return; }
+    dlg.remove(); viewKid(); openKid(id);
+  });
+  // 영상 삭제: 즉시 삭제(음성과 동일 — 업로드 직후 저장 완료)
+  dlg.querySelectorAll("[data-kvid]").forEach((b) => b.onclick = async () => {
+    if (!confirm("이 영상을 삭제할까요? (복구할 수 없습니다)")) return;
+    try { await api(`/diary-kid/media/${b.dataset.kvid}`, { method: "DELETE" }); }
     catch (e) { alert("삭제 실패: " + (e.message || e)); return; }
     dlg.remove(); viewKid(); openKid(id);
   });

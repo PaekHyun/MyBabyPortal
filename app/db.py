@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS diary_kid_entries (
 CREATE TABLE IF NOT EXISTS diary_kid_media (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     entry_id   INTEGER,
-    role       TEXT,                    -- original/cropped/thumb/voice
+    role       TEXT,                    -- original/cropped/thumb/voice/video
     rel_path   TEXT,
     mime       TEXT,
     bytes      INTEGER,
@@ -126,7 +126,7 @@ CREATE TABLE IF NOT EXISTS diary_parents_entries (
 CREATE TABLE IF NOT EXISTS diary_parents_media (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     entry_id   INTEGER,
-    kind       TEXT,                    -- photo/voice
+    kind       TEXT,                    -- photo/voice/video
     rel_path   TEXT,
     mime       TEXT,
     bytes      INTEGER,

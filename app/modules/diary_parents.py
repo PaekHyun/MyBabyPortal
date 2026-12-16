@@ -1,4 +1,4 @@
-"""모듈 4 — 엄마아빠 일기장 (캘린더 기반 + 사진·음성 + 좋아요·댓글 + 무드).
+"""모듈 4 — 엄마아빠 일기장 (캘린더 기반 + 사진·음성·영상 + 좋아요·댓글 + 무드).
 
 로컬 우선 저장. 구글 미러는 후속 단계(mirror_status로 상태만 관리).
 """
@@ -294,18 +294,30 @@ async def upload_photos(eid: int, files: list[UploadFile] = File(...)):
         raise HTTPException(404, "entry not found")
     saved = []
     for uf in files:
+        fname = uf.filename or "photo.jpg"
+        ctype = (uf.content_type or "").split(";")[0].strip().lower()
+        if utils.is_video(fname, ctype):
+            # 영상: 청크 스트리밍 저장(용량 제한 없음 — RAM 안전), kind='video'(2026-12-16)
+            meta = await utils.save_upload_stream("diary-parents", fname, uf, str(eid), mime=ctype or None)
+            with db.tx() as c:
+                cur = c.execute("INSERT INTO diary_parents_media(entry_id, kind, rel_path, mime, bytes, created_at) "
+                                "VALUES (?,?,?,?,?,?)",
+                                (eid, "video", meta["rel_path"], ctype or meta["mime"], meta["bytes"], utils.now_iso()))
+            saved.append({"id": cur.lastrowid, "rel_path": meta["rel_path"], "kind": "video"})
+            continue
         data = await uf.read()
         meta = utils.save_upload("diary-parents", uf.filename or "photo.jpg", data, str(eid))
         with db.tx() as c:
             cur = c.execute("INSERT INTO diary_parents_media(entry_id, kind, rel_path, mime, bytes, created_at) "
                             "VALUES (?,?,?,?,?,?)",
                             (eid, "photo", meta["rel_path"], meta["mime"], meta["bytes"], utils.now_iso()))
-        saved.append({"id": cur.lastrowid, "rel_path": meta["rel_path"]})
-    # 대표그림이 없으면 첫 사진을 자동 대표로
+        saved.append({"id": cur.lastrowid, "rel_path": meta["rel_path"], "kind": "photo"})
+    # 대표그림이 없으면 첫 사진을 자동 대표로 — 영상 제외(대표는 <img>로 렌더된다)
+    photo_ids = [s["id"] for s in saved if s.get("kind", "photo") == "photo"]
     e = db.query_one("SELECT cover_media_id FROM diary_parents_entries WHERE id=?", (eid,))
-    if e and not e["cover_media_id"] and saved:
+    if e and not e["cover_media_id"] and photo_ids:
         with db.tx() as c:
-            c.execute("UPDATE diary_parents_entries SET cover_media_id=? WHERE id=?", (saved[0]["id"], eid))
+            c.execute("UPDATE diary_parents_entries SET cover_media_id=? WHERE id=?", (photo_ids[0], eid))
     return {"media": saved}
 
 
@@ -326,6 +338,12 @@ def serve_media(mid: int):
     if not row:
         raise HTTPException(404, "media not found")
     try:
+        if (row["mime"] or "").startswith("video/"):
+            # 영상: FileResponse 스트리밍 + Range(206) — 대용량 파일 탐색(2026-12-16)
+            fp = utils.abs_path(row["rel_path"])
+            if not fp.exists():
+                raise FileNotFoundError(row["rel_path"])
+            return FileResponse(fp, media_type=row["mime"])
         return utils.file_response(row["rel_path"], row["mime"])
     except FileNotFoundError:
         raise HTTPException(404, "file missing")
@@ -333,7 +351,7 @@ def serve_media(mid: int):
 
 @router.delete("/media/{mid}")
 def delete_media(mid: int):
-    """첨부(사진/음성) 삭제 — 파일 + DB 행. 대표그림이었다면 해제."""
+    """첨부(사진/음성/영상) 삭제 — 파일 + DB 행. 대표그림이었다면 해제."""
     row = db.query_one("SELECT * FROM diary_parents_media WHERE id = ?", (mid,))
     if not row:
         raise HTTPException(404, "media not found")
