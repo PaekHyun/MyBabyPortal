@@ -103,7 +103,7 @@ async function enPages(st) {
       }).join("") : "") + `</div>`;
   }).join("");
   body.innerHTML = `
-    <div class="grid" style="grid-template-columns:1fr 320px;gap:12px">
+    <div class="grid" style="grid-template-columns:minmax(0,1fr) 320px;gap:12px">
       <div>
         <div class="card" style="margin-bottom:12px">
           <div class="row" style="justify-content:space-between">
@@ -372,7 +372,7 @@ async function loadHistory(p) {
         ${a.has_audio ? `<button class="ghost" data-play="${a.id}" title="다시 듣기">▶</button>` : ""}
         <button class="ghost" data-del="${a.id}" title="삭제">✕</button>
       </div>
-      ${a.correction ? `<div data-fb title="클릭하면 전체 보기/접기" style="font-size:12px;color:#8a7a66;margin:2px 0 0 100px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">💬 ${esc(a.correction)}</div>` : ""}
+      ${a.correction ? `<div data-fb title="클릭하면 전체 보기/접기" style="font-size:12px;color:#8a7a66;margin:2px 0 0 100px;cursor:pointer;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">💬 ${esc(a.correction)}</div>` : ""}
     </div>`).join("") + `</div>`;
   box.querySelectorAll("[data-play]").forEach((b) => b.onclick = () => playAttempt(b.dataset.play));
   box.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
@@ -380,11 +380,12 @@ async function loadHistory(p) {
     try { await api(`/english/attempts/${b.dataset.del}`, { method: "DELETE" }); loadHistory(p); }
     catch (e) { alert("삭제 실패: " + (e.message || e)); }
   });
-  // 피드백 행 — 클릭하면 한 줄 말 해제(전체 보기) / 다시 클릭하면 접기
+  // 피드백 행 — 2줄 클램프(줄바꿈 발생, 카드 가로 신장 방지) — 클릭하면 전체 보기 / 다시 클릭하면 접기
   box.querySelectorAll("[data-fb]").forEach((el) => el.onclick = () => {
-    const clamped = el.style.whiteSpace === "nowrap";
-    el.style.whiteSpace = clamped ? "pre-wrap" : "nowrap";
-    el.style.overflow = clamped ? "visible" : "hidden";
+    const exp = el.dataset.exp === "1";
+    el.dataset.exp = exp ? "" : "1";
+    el.style.display = exp ? "-webkit-box" : "block";
+    el.style.webkitLineClamp = exp ? "2" : "none";
   });
 }
 
