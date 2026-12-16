@@ -30,10 +30,34 @@ export async function post(path, body) {
 export async function patch(path, body) {
   return api(path, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
 }
-export async function upload(path, files) {
+export async function upload(path, files, onProgress) {
   const fd = new FormData();
   for (const f of files) fd.append("files", f);
-  return api(path, { method: "POST", body: fd });
+  if (!onProgress) return api(path, { method: "POST", body: fd });
+  // 진행률 표시 업로드 — fetch에는 진행 이벤트가 없어 XHR 사용(다중 파일은 합산 진행률).
+  // 에러 본문 detail 추출은 api()와 동일 규칙.
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", API + path);
+    if (xhr.upload) {
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0) onProgress(Math.min(99, Math.round((ev.loaded * 100) / ev.total)));
+      };
+    }
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        let j = {};
+        try { j = JSON.parse(xhr.responseText); } catch { /* 본문 없으면 빈 객체 */ }
+        resolve(j);
+      } else {
+        let msg = `HTTP ${xhr.status}`;
+        try { const j = JSON.parse(xhr.responseText); if (j && j.detail) msg = String(j.detail).slice(0, 200); } catch { /* 원문 유지 */ }
+        reject(new Error(msg));
+      }
+    };
+    xhr.onerror = () => reject(new Error("네트워크 오류"));
+    xhr.send(fd);
+  });
 }
 export const view = () => $("#view");
 

@@ -91,7 +91,8 @@ async function openKid(id, draftDate) {
       </div></div>`).join("");
   const dlg = el(`<dialog><div class="body">
     <div class="row"><input class="grow" id="kidTitle" placeholder="제목" value="${esc(e.title || "")}" />
-      <input type="date" id="kidDate" style="width:160px" value="${dateStr}" /></div>
+      <input type="date" id="kidDate" style="width:160px" value="${dateStr}" />
+      <button class="ghost" id="kidX" title="닫기" style="padding:4px 10px">✕</button></div>
     <div class="imggrid" style="margin-top:10px">${groupHtml}</div>
     <div class="row" style="margin-top:8px">
       <input type="file" accept="image/*,video/*" multiple id="kidImgs" style="flex:1" />
@@ -137,6 +138,7 @@ async function openKid(id, draftDate) {
   // 날짜는 <input type="date"> 캘린더 피커를 사용(모바일 입력 편의)
   dlg.querySelector("#kidSave").onclick = async () => { await save(); dlg.remove(); viewKid(); };
   dlg.querySelector("#kidClose").onclick = () => { dlg.remove(); viewKid(); };   // 닫기=저장 안 함(신규는 아예 생성 안 됨)
+  dlg.querySelector("#kidX").onclick = () => { dlg.remove(); viewKid(); };       // 우상단 ✕ = 닫기와 동일
   if (!isNew) dlg.querySelector("#kidDel").onclick = async () => {
     if (confirm("삭제할까요?")) { await api(`/diary-kid/entries/${id}`, { method: "DELETE" }); dlg.remove(); viewKid(); }
   };

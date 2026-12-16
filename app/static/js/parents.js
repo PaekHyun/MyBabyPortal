@@ -69,6 +69,7 @@ async function openParentDialog(dateStr, editId) {
       <select id="paAuthor" style="width:90px"><option${e.author === "엄마" ? " selected" : ""}>엄마</option><option${e.author === "아빠" ? " selected" : ""}>아빠</option></select>
       <select id="paMood" style="width:80px"><option value="">기분</option>${["😊", "😐", "😢", "😡", "🥰"].map((mm) => `<option${e.mood === mm ? " selected" : ""}>${mm}</option>`).join("")}</select>
       <input class="grow" id="paTitle" placeholder="제목" value="${esc(e.title || "")}" />
+      <button class="ghost" id="paX" title="닫기" style="padding:4px 10px">✕</button>
     </div>
     <div class="row" style="margin-top:6px">
       <input type="date" id="paDate" style="width:160px" value="${dateStr}" />
@@ -82,8 +83,8 @@ async function openParentDialog(dateStr, editId) {
     <div class="row" style="margin-top:10px">
       <button class="ghost" id="paRec">🎙 음성</button>
       ${editId ? `<button class="ghost" id="paDel" style="color:var(--warn)">삭제</button>` : ""}
-      <button class="ghost" id="paCancel">닫기</button>
       <button class="primary" id="paSave">저장</button>
+      <button class="ghost" id="paCancel">닫기</button>
     </div></div></dialog>`);
   document.body.appendChild(dlg); dlg.showModal();
   const readDate = () => {
@@ -95,6 +96,7 @@ async function openParentDialog(dateStr, editId) {
   const ensureId = async () => { if (editId) return editId; const r = await post("/diary-parents/entries", body()); editId = r.id; return r.id; };
   // 날짜는 <input type="date"> 캘린더 피커 사용
   dlg.querySelector("#paCancel").onclick = () => { dlg.remove(); viewParents(); };
+  dlg.querySelector("#paX").onclick = () => { dlg.remove(); viewParents(); };   // 우상단 ✕ = 닫기와 동일
   const pendingDel = new Set();   // 저장 시 삭제할 사진(아이 일기와 동일 방식)
   const flushPhotos = async (id) => {
     const hadCoverDel = coverSel && pendingDel.has(coverSel);

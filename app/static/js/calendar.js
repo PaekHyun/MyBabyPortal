@@ -203,7 +203,7 @@ function cellHTML(dt, out, evs, kds, td, sel) {
 
 function openEventDialog(dateStr) {
   const dlg = el(`<dialog><div class="body">
-    <h3>일정 추가</h3>
+    <div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">일정 추가</h3><button class="ghost" id="evX" title="닫기" style="padding:4px 10px">✕</button></div>
     <div class="row"><input class="grow" id="evTitle" placeholder="제목" /></div>
     <div class="row" style="margin-top:8px">
       <select id="evCal" style="flex:0 0 150px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff">
@@ -216,9 +216,10 @@ function openEventDialog(dateStr) {
     <textarea id="evDesc" placeholder="메모(선택)" style="margin-top:8px"></textarea>
     <div class="muted" style="margin-top:8px">파일 첨부(일정 저장 후 자동 업로드)</div>
     <input type="file" id="evFiles" multiple style="margin-top:4px" />
+    <div id="evProg" class="muted" style="margin-top:6px;display:none"></div>
     <div class="row" style="margin-top:12px;justify-content:flex-end">
-      <button class="ghost" id="evCancel">취소</button>
       <button class="primary" id="evSave">저장</button>
+      <button class="ghost" id="evCancel">취소</button>
     </div>
   </div></dialog>`);
   document.body.appendChild(dlg);
@@ -228,6 +229,7 @@ function openEventDialog(dateStr) {
   end.oninput = () => { endTouched = true; };
   start.oninput = () => { if (!endTouched) end.value = addHour(start.value); };
   dlg.querySelector("#evCancel").onclick = () => dlg.remove();
+  dlg.querySelector("#evX").onclick = () => dlg.remove();   // 우상단 ✕ = 취소와 동일
   dlg.querySelector("#evSave").onclick = async () => {
     const summary = dlg.querySelector("#evTitle").value.trim();
     if (!summary) return alert("제목을 입력하세요");
@@ -237,7 +239,12 @@ function openEventDialog(dateStr) {
       location: dlg.querySelector("#evLoc").value, description: dlg.querySelector("#evDesc").value,
     });
     const files = dlg.querySelector("#evFiles").files;
-    if (files && files.length) await upload(`/calendar/events/${r.id}/attachments`, files);
+    const prog = dlg.querySelector("#evProg");
+    if (files && files.length) {
+      prog.style.display = "block"; prog.textContent = "업로드 중… 0%";
+      await upload(`/calendar/events/${r.id}/attachments`, files, (p) => { prog.textContent = `업로드 중… ${p}%`; });
+      prog.style.display = "none";
+    }
     dlg.remove(); viewCalendar();
     if (r && r.google_error) alert("구글 캘린더에는 저장되지 않았습니다:\n" + r.google_error + "\n(로컬에는 저장됨)");
   };
@@ -247,7 +254,7 @@ async function openEventDetail(id) {
   const e = await api(`/calendar/events/${id}`);
   const atts = (e.attachments || []).map((a) => `<div class="att"><a href="${API}/calendar/attachments/${a.id}" target="_blank">📎 ${esc(a.file_name)}</a><button class="ghost" data-aDel="${a.id}">삭제</button></div>`).join("") || `<div class="muted">첨부 없음</div>`;
   const dlg = el(`<dialog><div class="body">
-    <h3>일정 수정</h3>
+    <div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">일정 수정</h3><button class="ghost" id="edX" title="닫기" style="padding:4px 10px">✕</button></div>
     <div class="row"><input class="grow" id="edTitle" placeholder="제목" value="${esc(e.summary || "")}" /></div>
     <div class="row" style="margin-top:8px">
       <input type="datetime-local" id="edStart" step="300" value="${toInput(e.start_at)}" style="flex:1 1 200px" />
@@ -256,13 +263,14 @@ async function openEventDetail(id) {
     <div class="row" style="margin-top:8px"><input class="grow" id="edLoc" placeholder="장소(선택)" value="${esc(e.location || "")}" /></div>
     <textarea id="edDesc" placeholder="메모(선택)" style="margin-top:8px">${esc(e.description || "")}</textarea>
     <div class="row" style="margin-top:10px;justify-content:flex-end">
-      <button class="ghost" id="edCancel">닫기</button>
+      <button class="ghost" id="evDel" style="color:var(--warn)">일정 삭제</button>
       <button class="primary" id="edSave">저장</button>
+      <button class="ghost" id="edCancel">닫기</button>
     </div>
     <h3 style="margin-top:16px">첨부 파일</h3>${atts}
     <input type="file" id="detFiles" multiple style="margin-top:8px" />
-    <div class="row" style="margin-top:12px;justify-content:space-between">
-      <button class="ghost" id="evDel" style="color:var(--warn)">일정 삭제</button>
+    <div id="detProg" class="muted" style="margin-top:6px;display:none"></div>
+    <div class="row" style="margin-top:8px;justify-content:flex-end">
       <button class="ghost" id="detUp">첨부 추가</button>
     </div>
   </div></dialog>`);
@@ -271,6 +279,7 @@ async function openEventDetail(id) {
   const st = dlg.querySelector("#edStart"), en = dlg.querySelector("#edEnd");
   st.oninput = () => { if (en.value && en.value < st.value) en.value = addHour(st.value); };
   dlg.querySelector("#edCancel").onclick = () => { dlg.remove(); viewCalendar(); };
+  dlg.querySelector("#edX").onclick = () => { dlg.remove(); viewCalendar(); };   // 우상단 ✕ = 닫기와 동일
   dlg.querySelector("#edSave").onclick = async () => {
     const r = await patch(`/calendar/events/${id}`, {
       summary: dlg.querySelector("#edTitle").value.trim(),
@@ -282,7 +291,13 @@ async function openEventDetail(id) {
   };
   dlg.querySelector("#detUp").onclick = async () => {
     const files = dlg.querySelector("#detFiles").files;
-    if (files && files.length) { await upload(`/calendar/events/${id}/attachments`, files); dlg.remove(); openEventDetail(id); }
+    const prog = dlg.querySelector("#detProg");
+    if (files && files.length) {
+      prog.style.display = "block"; prog.textContent = "업로드 중… 0%";
+      await upload(`/calendar/events/${id}/attachments`, files, (p) => { prog.textContent = `업로드 중… ${p}%`; });
+      prog.style.display = "none";
+      dlg.remove(); openEventDetail(id);
+    }
   };
   dlg.querySelectorAll("[data-aDel]").forEach((b) => b.onclick = async () => {
     await api(`/calendar/attachments/${b.dataset.aDel}`, { method: "DELETE" }); dlg.remove(); openEventDetail(id);
