@@ -210,7 +210,23 @@ CREATE TABLE IF NOT EXISTS english_attempts (
     recognized_text TEXT,
     correction      TEXT,
     score           INTEGER,
-    created_at      TEXT
+    created_at      TEXT,
+    -- 2026-12-16 녹음 채점(모듈 6): 모드·페이지·오디오·상세 JSON·참고 텍스트·채점 출처
+    mode            TEXT,
+    page_id         INTEGER,
+    audio_path      TEXT,
+    detail          TEXT,
+    reference_text  TEXT,
+    source          TEXT
+);
+-- 그림 보고 말하기: 짧은 목표 문장 캐시(LLM 생성 — 채점 참고 텍스트용, 페이지×단계별)
+CREATE TABLE IF NOT EXISTS english_targets (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    page_id    INTEGER,
+    level      INTEGER,
+    sentence   TEXT,
+    created_at TEXT,
+    UNIQUE(page_id, level)
 );
 CREATE TABLE IF NOT EXISTS english_vocabulary (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -356,6 +372,13 @@ def migrate() -> None:
         _add_column_if_missing(conn, "english_pages", "text_en", "TEXT")
         _add_column_if_missing(conn, "english_pages", "text_ko", "TEXT")
         _add_column_if_missing(conn, "diary_parents_entries", "mirror_dirty", "INTEGER DEFAULT 0")
+        # english_attempts 확장(2026-12-16 녹음 채점)
+        _add_column_if_missing(conn, "english_attempts", "mode", "TEXT")
+        _add_column_if_missing(conn, "english_attempts", "page_id", "INTEGER")
+        _add_column_if_missing(conn, "english_attempts", "audio_path", "TEXT")
+        _add_column_if_missing(conn, "english_attempts", "detail", "TEXT")
+        _add_column_if_missing(conn, "english_attempts", "reference_text", "TEXT")
+        _add_column_if_missing(conn, "english_attempts", "source", "TEXT")
         row = conn.execute("SELECT version FROM schema_version").fetchone()
         if row is None:
             conn.execute("INSERT INTO schema_version(version) VALUES (?)", (SCHEMA_VERSION,))

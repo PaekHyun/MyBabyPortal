@@ -2,13 +2,18 @@
 // 자료관리(업로드·트리·OCR·AI 단계)는 english-manage.js 로 분리.
 import { API, $, _cfg, api, el, esc, lhOf, nl2br, post, view } from "./core.js";
 import { enManage } from "./english-manage.js";
-import { recordDialog } from "./recorder.js";
+import { createMicRecorder } from "./recorder.js";
 
 let ENSUB = "learn";   // 영어 탭 서브탭: learn(학습) / manage(자료관리)
 let ENPAGE = null;      // 학습 중인 페이지 인덱스
 let ENMODE = "read";       // 학습 모드: read(따라 읽기, 기본) / picture / vocab
 let ENPLAYERS = {};        // 학습 트리: 시리즈 펼침
 let ENBOOKOPEN = {};       // 학습 트리: 책 펼침(페이지 썸네일)
+let ENREFMODE = "full";    // 그림 모드 채점 참고: full(AI 설명 전문) / short(짧은 목표 문장) / free(자유 말하기)
+let ENREC = null;          // 진행 중인 제자리 녹음기(createMicRecorder)
+let ENBLOB = null;         // 녹음된 WAV(전송 대기)
+let ENPROFILE = null;      // 채점 프로필(게이미피케이션) — null이면 자동 선택
+let _attemptAudio = null;  // 이력 다시 듣기 오디오
 let ENLEVEL = 1;           // 그림 모드 단계(1~5)
 let ENVOPEN = {};          // 단어장 A/B/C 펼침(기본 접힘)
 let ENVSEL = null;         // 선택한 단어 id
@@ -61,7 +66,16 @@ async function enPages(st) {
   const body = $("#enModeBody");
   if (!body) return;   // await 중 화면 이탈 — DOM이 사라짐 (null 오류 방지)
   const list = pages.pages;
-  const speakingOn = !!st.speaking_available;
+  const azReady = !!st.speaking_available;
+  const recReady = !!st.speaking_ready;   // Azure PA 또는 LLM 폴백 — 하나라도 가능하면 녹음 활성
+  const recHint = !recReady
+    ? "설정→영어에서 LLM 또는 Azure 발음 API를 설정하면 녹음·채점이 활성화됩니다."
+    : azReady
+      ? "녹음 후 Azure 발음 점수(정확도·유창함·완전성·억양)와 AI 피드백이 표시됩니다."
+      : "녹음 후 전사 비교 '참조 점수'와 AI 피드백이 표시됩니다. (설정→영어에서 발음 평가를 Azure로 설정하면 정확한 채점)";
+  if (ENPROFILE == null) ENPROFILE = gam.all.length ? gam.all[0].profile_id : 1;
+  const profOpts = (gam.all.length ? gam.all : [{ profile_id: 1 }]).map((g) =>
+    `<option value="${g.profile_id}" ${ENPROFILE === g.profile_id ? "selected" : ""}>프로필 ${g.profile_id}</option>`).join("");
   if (!list.length) {
     body.innerHTML = `<div class="card"><div class="muted">학습할 자료가 없습니다. 🗂 자료관리에서 먼저 추가하세요.</div></div>`;
     return;
@@ -110,10 +124,20 @@ async function enPages(st) {
               <label class="tag" style="margin-left:auto" title="체크하면 아래 영어·한글 글자가 모자이크로 가려집니다">🙈 <input type="checkbox" id="enPicMask" style="width:auto" ${ENPICMASK ? "checked" : ""}> 글자 가리기</label>` : ""}
           </div>
           <div class="row" style="margin-top:8px">
-            <button class="primary" id="enRecBtn" ${speakingOn ? "" : "disabled"}>🎙 녹음 시작</button>
+            <button class="primary" id="enRecStart" ${recReady ? "" : "disabled"}>🎙 녹음 시작</button>
+            <button class="ghost" id="enRecStop" disabled>■ 정지</button>
+            <button class="primary" id="enRecSend" disabled>📤 전송&분석</button>
+            ${recReady ? `<span class="muted" style="margin-left:auto">채점 프로필</span><select id="enProfile" style="width:96px">${profOpts}</select>` : ""}
           </div>
-          <div class="muted" style="margin-top:4px">${speakingOn ? "녹음 후 문법·발음 결과가 표시됩니다." : "설정→영어에서 Azure 발음 API 키를 넣으면 녹음 활성화."}</div>
+          <div class="muted" id="enRecState" style="margin-top:4px">${recHint}</div>
+          ${ENMODE === "picture" && recReady ? `<div class="row" style="margin-top:6px"><span class="muted">채점 참고</span>
+            <select id="enRefMode" style="width:190px">
+              <option value="full" ${ENREFMODE === "full" ? "selected" : ""}>AI 설명 전문</option>
+              <option value="short" ${ENREFMODE === "short" ? "selected" : ""}>짧은 목표 문장</option>
+              <option value="free" ${ENREFMODE === "free" ? "selected" : ""}>자유 말하기 (참고 없음)</option>
+            </select></div>` : ""}
           <div id="enResult" style="margin-top:8px"></div>
+          <div id="enHistory" style="margin-top:8px"></div>
         </div>
         <div class="card"><h3>게이미피케이션</h3>
           <div>${gam.all.map((g) => `<span class="tag">프로필 ${g.profile_id} · Lv.${g.level} · ${g.points}pt</span>`).join(" ") || "<span class='muted'>기록 없음</span>"}</div></div>
@@ -177,13 +201,188 @@ async function enPages(st) {
   };
   if ($("#enLevel")) $("#enLevel").onchange = (ev) => { ENLEVEL = parseInt(ev.target.value, 10); enLearn(); };
   if ($("#enPicMask")) $("#enPicMask").onchange = (ev) => { ENPICMASK = ev.target.checked; applyPicMask(); };
-  $("#enRecBtn").onclick = async () => {
-    // 실제 녹음 대화상자(● 시작 / ■ 정지 + 무음 3초 자동 정지) — 일기와 공용(recorder.js)
-    const blob = await recordDialog();
-    const box = $("#enResult");
-    if (!blob) return;
-    if (box) box.innerHTML = `<div class="muted">🎙 녹음 완료 (${Math.round(blob.size / 1024)}KB) — 발음 채점(Azure Speech) 연결은 준비 중이라 현재 녹음 음성은 저장하지 않아요.</div>`;
+  // 제자리 3버튼 녹음(새창 없음): 시작 → (무음 3초 자동 정지 | ■ 정지) → 전송&분석(WAV 업로드)
+  $("#enRecStart").onclick = async () => {
+    if (ENREC) return;
+    ENBLOB = null;
+    const sb = $("#enRecSend"); if (sb) sb.disabled = true;
+    ENREC = createMicRecorder({
+      onState: () => {
+        const box = $("#enRecState");
+        if (box) { box.textContent = "● 녹음 중… (■ 정지 버튼, 또는 무음 3초 지속 시 자동 정지)"; box.style.color = "var(--warn)"; }
+        const b1 = $("#enRecStart"); if (b1) b1.disabled = true;
+        const b2 = $("#enRecStop"); if (b2) b2.disabled = false;
+      },
+      onError: (msg) => {
+        const box = $("#enRecState");
+        if (box) { box.innerHTML = msg; box.style.color = "var(--warn)"; }
+        ENREC = null;
+        const b1 = $("#enRecStart"); if (b1) b1.disabled = false;
+        const b2 = $("#enRecStop"); if (b2) b2.disabled = true;
+      },
+      onDone: (blob, secs, auto) => {
+        ENBLOB = blob; ENREC = null;
+        const box = $("#enRecState");
+        if (box) {
+          box.textContent = (auto ? "🔇 무음 감지 — " : "") + `녹음 완료 (${secs.toFixed(1)}초 · ${Math.round(blob.size / 1024)}KB) — 📤 전송&분석을 누르세요`;
+          box.style.color = "var(--ok)";
+        }
+        const b1 = $("#enRecStart"); if (b1) b1.disabled = false;
+        const b2 = $("#enRecStop"); if (b2) b2.disabled = true;
+        const b3 = $("#enRecSend"); if (b3) b3.disabled = false;
+      },
+    });
+    await ENREC.start();
   };
+  $("#enRecStop").onclick = () => { if (ENREC) ENREC.stop(false); };
+  if ($("#enProfile")) $("#enProfile").onchange = (ev) => { ENPROFILE = parseInt(ev.target.value, 10) || null; };
+  if ($("#enRefMode")) $("#enRefMode").onchange = (ev) => { ENREFMODE = ev.target.value; };
+  $("#enRecSend").onclick = () => sendAssess(p, st);
+  loadHistory(p);   // 지난 시도시 이력(다시 듣기·삭제)
+}
+
+// ── 녹음 채점: 전송&분석 / 결과 카드 / 이력(다시 듣기·삭제) ──────────
+async function sendAssess(p, st) {
+  const box = $("#enResult");
+  if (!box || !ENBLOB) return;
+  // 참고 텍스트 결정(모드·선택에 따라)
+  let ref = "", refLabel = "";
+  if (ENMODE === "picture") {
+    if (ENREFMODE === "free") { ref = ""; refLabel = "자유 말하기"; }
+    else if (ENREFMODE === "short") {
+      box.innerHTML = `<div class="muted">짧은 목표 문장을 만드는 중…</div>`;
+      try {
+        const r = await post("/english/target-sentence", { page_id: p.id, level: ENLEVEL });
+        ref = r.sentence || ""; refLabel = "목표 문장";
+      } catch (e) {
+        box.innerHTML = `<div class="muted" style="color:var(--warn)">목표 문장을 만들 수 없어요: ${esc(e.message || e)}<br>'AI 설명 전문' 또는 '자유 말하기'로 시도해 보세요.</div>`;
+        return;
+      }
+      if (!ref) { box.innerHTML = `<div class="muted" style="color:var(--warn)">목표 문장이 비어 있어요.</div>`; return; }
+    } else {
+      const d = await getPictureDesc(p.id, ENLEVEL);
+      ref = (d && d.text_en) || ""; refLabel = "AI 설명";
+      if (!ref.trim()) {
+        box.innerHTML = `<div class="muted" style="color:var(--warn)">AI 설명이 아직 없어요 — '🔊 AI가 읽어주기'를 먼저 눌러 설명을 생성하세요.</div>`;
+        return;
+      }
+    }
+  } else {
+    ref = p.ocr_text || ""; refLabel = "페이지 원문";
+    if (!ref.trim()) { box.innerHTML = `<div class="muted" style="color:var(--warn)">페이지 영어 원문이 없어요 — 자료관리에서 텍스트(OCR)를 확인하세요.</div>`; return; }
+  }
+  box.innerHTML = `<div class="muted">📨 분석 중… (${esc(refLabel)} 기준 — Azure 채점은 몇 초 걸릴 수 있어요)</div>`;
+  const sb = $("#enRecSend"); if (sb) sb.disabled = true;
+  try {
+    const fd = new FormData();
+    fd.append("file", ENBLOB, "rec.wav");
+    fd.append("reference_text", ref);
+    fd.append("mode", ENMODE);
+    fd.append("page_id", p.id);
+    fd.append("level", ENLEVEL || 0);
+    if (ENPROFILE) fd.append("profile_id", ENPROFILE);
+    const r = await api("/english/assess", { method: "POST", body: fd });
+    renderAssessResult(r, ref, refLabel);
+    ENBLOB = null;
+    const stBox = $("#enRecState");
+    if (stBox) { stBox.textContent = "✅ 분석 완료 — 🎙 녹음 시작으로 다시 녹음할 수 있어요."; stBox.style.color = ""; }
+    loadHistory(p);
+  } catch (e) {
+    box.innerHTML = `<div class="muted" style="color:var(--warn)">분석 실패: ${esc(e.message || e)}</div>`;
+  } finally {
+    const sb2 = $("#enRecSend"); if (sb2) sb2.disabled = !ENBLOB;
+  }
+}
+
+function renderAssessResult(r, ref, refLabel) {
+  const box = $("#enResult");
+  if (!box) return;
+  const s = r.scores || {};
+  const pron = s.pron;
+  const isAzure = r.source === "azure";
+  // 종합 점수 배지(PronScore) + 부여 포인트
+  let badge = "";
+  if (pron != null) {
+    const face = pron >= 90 ? "🌟" : pron >= 70 ? "👍" : "💪";
+    const bg = pron >= 90 ? "#ffe9a8" : pron >= 70 ? "#c8e6c9" : "#ffccbc";
+    badge = `<div style="display:flex;align-items:center;gap:10px">
+      <div style="width:64px;height:64px;border-radius:50%;background:${bg};display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700">${pron}</div>
+      <div><div style="font-size:17px">${face} ${pron}점${isAzure ? "" : " (참조 점수)"}</div>
+      <div class="muted" style="font-size:12px">${isAzure ? "Azure 발음 평가" : "STT 비교 참조 점수 — 대략적인 추정이에요"}</div></div>
+      ${r.awarded ? `<span class="tag" style="margin-left:auto">🎉 +${r.awarded}pt</span>` : ""}
+    </div>`;
+  }
+  // 4차원 막대(Accuracy/Fluency/Completeness/Prosody) — 없는 차원은 숨김(자유 말하기 등)
+  const bar = (label, v) => v == null ? "" :
+    `<div style="display:flex;align-items:center;gap:8px;margin-top:4px">
+      <span class="muted" style="width:70px;font-size:13px">${label}</span>
+      <div style="flex:1;height:10px;background:#eee;border-radius:5px;overflow:hidden"><div style="width:${Math.max(0, Math.min(100, v))}%;height:100%;background:${v >= 80 ? "#a8d5ba" : v >= 60 ? "#ffe0a3" : "#f4b8b0"}"></div></div>
+      <b style="width:34px;text-align:right;font-size:13px">${v}</b>
+    </div>`;
+  const hasBars = s.accuracy != null || s.fluency != null || s.completeness != null || s.prosody != null;
+  const bars = hasBars
+    ? `<div style="margin-top:8px">${bar("발음 정확도", s.accuracy)}${bar("유창함", s.fluency)}${bar("완전성", s.completeness)}${bar("억양·리듬", s.prosody)}</div>` : "";
+  // 단어 칩(ErrorType/정확도 색) + 🔍 음소별 점수(접힘)
+  const wordColor = (w) => {
+    const e = w.error || "None";
+    if (e === "Mispronunciation") return "#f4b8b0";
+    if (e === "Omission" || e === "Insertion") return "#e0e0e0";
+    if (e === "UnexpectedBreak" || e === "MissingBreak" || e === "Monotone") return "#ffe0a3";
+    const a = w.accuracy;
+    if (a == null) return "#c8e6c9";
+    return a >= 80 ? "#c8e6c9" : a >= 60 ? "#ffe0a3" : "#f4b8b0";
+  };
+  const chips = (r.words || []).length
+    ? `<div style="margin-top:8px;line-height:2.1">${(r.words || []).map((w) => {
+        const ph = (w.phonemes || []).length
+          ? ` <details style="display:inline"><summary style="display:inline;cursor:pointer;font-size:11px">🔍</summary><div style="margin-top:2px">${w.phonemes.map((pp) => `<span class="tag" style="font-size:11px;background:${(pp.accuracy ?? 100) >= 80 ? "#c8e6c9" : (pp.accuracy ?? 0) >= 60 ? "#ffe0a3" : "#f4b8b0"}">${esc(pp.phoneme)} ${pp.accuracy ?? "-"}</span>`).join(" ")}</div></details>`
+          : "";
+        return `<span class="tag" style="background:${wordColor(w)}" title="${esc(w.error)}${w.accuracy != null ? " " + w.accuracy : ""}">${esc(w.word)}</span>${ph}`;
+      }).join(" ")}</div>
+      <div class="muted" style="font-size:12px;margin-top:2px">초록=좋음 · 노랑=어색함 · 빨강=오발음 · 🔍=음소별 점수</div>` : "";
+  const rec = r.recognized ? `<div class="muted" style="margin-top:8px;font-size:13px">🗣 인식된 말: "${esc(r.recognized)}"</div>` : "";
+  const fb = r.feedback ? `<div style="margin-top:8px;padding:8px 10px;background:#fdf6e3;border-radius:8px">🤖 ${nl2br(r.feedback)}</div>` : "";
+  const note = (!isAzure && r.note) ? `<div class="muted" style="margin-top:6px;font-size:12px">참고: ${esc(r.note)}</div>` : "";
+  box.innerHTML = `<div class="card" style="background:#fffdf5">${badge}${bars}${chips}${rec}${fb}${note}
+    <div class="row" style="margin-top:8px"><button class="ghost" id="enAgainRec">🎙 다시 녹음</button></div></div>`;
+  const ar = $("#enAgainRec");
+  if (ar) ar.onclick = () => {
+    ENBLOB = null;
+    const sb = $("#enRecSend"); if (sb) sb.disabled = true;
+    const stBox = $("#enRecState");
+    if (stBox) { stBox.textContent = "다시 녹음할 준비 — 🎙 녹음 시작을 누르세요."; stBox.style.color = ""; }
+    const b1 = $("#enRecStart"); if (b1) b1.disabled = false;
+  };
+}
+
+async function loadHistory(p) {
+  const box = $("#enHistory");
+  if (!box) return;
+  let rows = [];
+  try { rows = (await api(`/english/attempts?page_id=${p.id}&limit=10`)).attempts || []; }
+  catch (e) { box.innerHTML = ""; return; }
+  if (!rows.length) { box.innerHTML = ""; return; }
+  box.innerHTML = `<div class="card"><h3>📜 지난 시도시 (${rows.length})</h3>` +
+    rows.map((a) => `<div class="row" style="align-items:center;gap:8px;padding:3px 0">
+      <span class="muted" style="font-size:12px;width:92px">${esc((a.created_at || "").slice(5, 16).replace("T", " "))}</span>
+      <span class="tag" style="font-size:12px">${a.mode === "picture" ? "🖼" : "📖"} ${a.source === "azure" ? "Azure" : "참조"}</span>
+      <b style="width:44px;font-size:13px">${a.score != null ? a.score + "점" : "-"}</b>
+      <span class="muted" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px" title="${esc(a.recognized_text || "")}">${esc(a.recognized_text || "(인식 없음)")}</span>
+      ${a.has_audio ? `<button class="ghost" data-play="${a.id}" title="다시 듣기">▶</button>` : ""}
+      <button class="ghost" data-del="${a.id}" title="삭제">✕</button>
+    </div>`).join("") + `</div>`;
+  box.querySelectorAll("[data-play]").forEach((b) => b.onclick = () => playAttempt(b.dataset.play));
+  box.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+    if (!confirm("이 시도시 이력을 삭제할까요? (녹음 파일도 함께 삭제돼요)")) return;
+    try { await api(`/english/attempts/${b.dataset.del}`, { method: "DELETE" }); loadHistory(p); }
+    catch (e) { alert("삭제 실패: " + (e.message || e)); }
+  });
+}
+
+function playAttempt(id) {
+  try { if (_attemptAudio) { _attemptAudio.pause(); _attemptAudio = null; } } catch (e) {}
+  _attemptAudio = new Audio(`${API}/english/attempts/${id}/audio`);
+  _attemptAudio.play().catch(() => {});
 }
 
 // 그림 보고 말하기: 단계별 AI 설명(서버 캐시 우선)

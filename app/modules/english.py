@@ -6,13 +6,15 @@ OCR/TTS/STT/LLM 실제 연동은 후속 단계(여기서는 저장/조회 골격
 from __future__ import annotations
 
 import asyncio
+import difflib
 import json
 import os
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+import httpx
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from .. import config, db, llm, ocr, utils
+from .. import config, db, llm, ocr, pa, utils
 from . import settings
 
 router = APIRouter(prefix="/api/v1/english", tags=["english"])
@@ -719,3 +721,243 @@ def gamification(profile: int | None = None):
         row = db.query_one("SELECT * FROM gamification WHERE profile_id=?", (profile,))
         return dict(row) if row else {"profile_id": profile, "streak_current": 0, "level": 1, "points": 0}
     return {"all": [dict(r) for r in db.query("SELECT * FROM gamification")]}
+
+
+# ── 녹음 & 채점 (2026-12-16) ─────────────────────────────────────────
+# 흐름: 브라우저 WAV 녹음(제자리 3버튼) → POST /assess
+#   → Azure PA(발음평가 엔진=azure + 키) → 실패/미설정 시 Groq Whisper STT + 유사도 "참조 점수"
+#   → LLM(read 스코프) 한국어 피드백(실패 시 템플릿) → english_attempts 저장 + 게이미피케이션 점수
+# 이력: GET /attempts(목록) · GET /attempts/{id}/audio(다시 듣기) · DELETE /attempts/{id}(삭제)
+# 그림 모드 참고 텍스트: AI 설명 전문 / 짧은 목표 문장(english_targets 캐시) / 자유 말하기(unscripted)
+
+
+def _groq_stt_cfg() -> dict | None:
+    """STT(Whisper)용 Groq 설정 — read 스코프 1~3 → common 1~3 순으로 탐색."""
+    for scope in ("read", "common"):
+        for n in (1, 2, 3):
+            c = llm._stage_cfg(n, scope)
+            if c["engine"] == "groq" and c["api_key"]:
+                return c
+    return None
+
+
+def _stt_whisper(wav_path: str) -> tuple:
+    """Groq Whisper STT — (인식 텍스트|None, 오류사유)."""
+    cfg = _groq_stt_cfg()
+    if not cfg:
+        return None, "Groq 키 없음 — STT 폴백 불가"
+    try:
+        with open(wav_path, "rb") as f:
+            r = httpx.post("https://api.groq.com/openai/v1/audio/transcriptions",
+                           headers={"Authorization": "Bearer " + cfg["api_key"]},
+                           files={"file": ("audio.wav", f.read(), "audio/wav")},
+                           data={"model": "whisper-large-v3"},
+                           timeout=60)
+        if r.status_code != 200:
+            return None, f"Whisper {r.status_code}: {r.text[:120]}"
+        return (r.json().get("text") or "").strip(), ""
+    except Exception as e:
+        return None, f"{type(e).__name__}: {str(e)[:120]}"
+
+
+def _similar_score(reference: str, recognized: str):
+    """참조 점수(0~100) — 참고 텍스트 vs 인식 텍스트 단어 유사도(difflib). Azure 검증 점수 아님."""
+    a = (reference or "").lower().split()
+    b = (recognized or "").lower().split()
+    if not a or not b:
+        return None
+    return round(difflib.SequenceMatcher(None, a, b).ratio() * 100)
+
+
+def _feedback_template(scores: dict, bad_words: list, source: str) -> str:
+    """LLM 실패 시 템플릿 피드백 — 점수·나쁜 단어로 한국어 문장 조립."""
+    parts = []
+    pron = scores.get("pron")
+    if pron is not None:
+        parts.append(f"전체 {pron}점" + (" (참조 점수 — 대략적인 추정이에요)" if source != "azure" else "") + "!")
+    dims = [("발음 정확도", scores.get("accuracy")), ("유창함", scores.get("fluency")),
+            ("완전성", scores.get("completeness")), ("억양·리듬", scores.get("prosody"))]
+    got = [f"{lab} {v}" for lab, v in dims if v is not None]
+    if got:
+        parts.append(", ".join(got) + "가 나왔어요.")
+    if bad_words:
+        parts.append("연습해볼 단어: " + ", ".join(bad_words[:3]) + ".")
+    parts.append("오늘도 최고야! 💪")
+    return " ".join(parts)
+
+
+def _llm_feedback(mode: str, reference: str, recognized: str, scores: dict, bad_words: list, source: str) -> str:
+    """아이 눈높이 한국어 피드백 — LLM(read 스코프) 생성, 실패 시 템플릿 폴백."""
+    bad = ", ".join(bad_words[:5]) if bad_words else "(없음)"
+    sc = ", ".join(f"{k}={v}" for k, v in scores.items() if v is not None) or "없음"
+    user = (f"[모드] {'그림 보고 말하기' if mode == 'picture' else '따라 읽기'}\n"
+            f"[참고 텍스트] {reference or '(자유 말하기 — 참고 없음)'}\n"
+            f"[아이가 말한 것(인식)] {recognized or '(인식 실패)'}\n"
+            f"[점수] {sc} (출처: {'Azure 발음 평가' if source == 'azure' else '참조 점수(STT 비교)'})\n"
+            f"[연습 단어] {bad}")
+    sys = ("너는 한국 초등학교 아이들을 위한 다정하고 격려하는 영어 선생님이야. "
+           "발음 평가 결과를 보고 한국어로 2~3문장 피드백을 써: 잘한 점 + 구체적 연습 제안 1개(점수가 낮은 단어·차원 중심) + 격려. "
+           "어려운 용어는 쓰지 마. 점수가 참조 점수면 대략적인 추정임을 부드럽게 알려줘.")
+    try:
+        out = (llm._call(sys, user, "read") or "").strip()
+        if out:
+            return out[:600]
+    except Exception as e:
+        print(f"[assess] LLM 피드백 실패: {type(e).__name__}: {str(e)[:120]}")
+    return _feedback_template(scores, bad_words, source)
+
+
+def _award_attempt(profile_id, score) -> int:
+    """시도시 게이미피케이션 점수 — 90+:20 / 70+:10 / 기타·무점수:5(참여). 부여 포인트 반환(프로필 없으면 0)."""
+    if not profile_id:
+        return 0
+    try:
+        s = int(score) if score is not None else 0
+    except (TypeError, ValueError):
+        s = 0
+    pts = 20 if s >= 90 else 10 if s >= 70 else 5
+    with db.tx() as c:
+        row = c.execute("SELECT * FROM gamification WHERE profile_id=?", (profile_id,)).fetchone()
+        if row is None:
+            c.execute("INSERT INTO gamification(profile_id, streak_current, streak_best, level, points, updated_at) "
+                      "VALUES (?,?,?,?,?,?)", (profile_id, 1, 1, 1, pts, utils.now_iso()))
+        else:
+            new_pts = (row["points"] or 0) + pts
+            c.execute("UPDATE gamification SET points=?, level=?, updated_at=? WHERE profile_id=?",
+                      (new_pts, 1 + new_pts // 100, utils.now_iso(), profile_id))
+    return pts
+
+
+def _run_assess(abs_path: str, reference: str) -> dict:
+    """채점 파이프라인(동기 — 호출부는 asyncio.to_thread). Azure PA → Whisper 폴백, 정규화 결과 반환."""
+    out = {"source": "none", "recognized": "", "scores": {}, "words": [], "pa_reason": "", "stt_error": ""}
+    if settings.speaking_available():
+        res = pa.assess_file(abs_path, reference, settings._azure_key(),
+                             settings.azure_region() or "koreacentral")
+        if res.get("ok"):
+            out.update(source="azure", recognized=res.get("recognized") or "",
+                       scores=res.get("scores") or {}, words=res.get("words") or [])
+            return out
+        out["pa_reason"] = res.get("reason") or "알 수 없음"
+        print(f"[assess] Azure PA 실패({out['pa_reason']}) → STT 폴백")
+    else:
+        out["pa_reason"] = "발음평가 엔진 미설정(none)"
+    rec, err = _stt_whisper(abs_path)
+    out["stt_error"] = err
+    if rec is not None:
+        out.update(source="llm", recognized=rec,
+                   scores={"pron": _similar_score(reference, rec)} if reference.strip() else {})
+    return out
+
+
+@router.post("/assess")
+async def assess(file: UploadFile = File(...), reference_text: str = Form(""),
+                 mode: str = Form("read"), page_id: int = Form(0),
+                 profile_id: int | None = Form(None), level: int = Form(0)):
+    """녹음 업로드 & 채점 — WAV + 참고 텍스트. Azure PA → Whisper/LLM 폴백 체인, 이력 저장 + 점수 부여."""
+    data = await file.read()
+    if len(data) < 2000:
+        raise HTTPException(400, "녹음이 너무 짧아요 — 조금 더 길게 말해볼까?")
+    meta = utils.save_upload("english-attempts", file.filename or "rec.wav", data, str(page_id or 0))
+    abs_path = str(config.FILES_DIR / meta["rel_path"])
+    reference = (reference_text or "").strip()
+    res = await asyncio.to_thread(_run_assess, abs_path, reference)
+    bad_words = [w["word"] for w in res.get("words", [])
+                 if (w.get("error") or "None") != "None"
+                 or (w.get("accuracy") is not None and w["accuracy"] < 70)][:6]
+    scores = res.get("scores") or {}
+    score_val = int(scores["pron"]) if scores.get("pron") is not None else None
+    feedback = await asyncio.to_thread(_llm_feedback, mode, reference,
+                                       res.get("recognized") or "", scores, bad_words, res.get("source") or "none")
+    detail = json.dumps({"scores": scores, "words": res.get("words") or [], "bad_words": bad_words,
+                         "pa_reason": res.get("pa_reason") or "", "stt_error": res.get("stt_error") or ""},
+                        ensure_ascii=False)
+    awarded = _award_attempt(profile_id, score_val)
+    with db.tx() as c:
+        cur = c.execute(
+            "INSERT INTO english_attempts(profile_id, prompt_text, recognized_text, correction, score, created_at, "
+            "mode, page_id, audio_path, detail, reference_text, source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (profile_id, reference, res.get("recognized") or "", feedback, score_val, utils.now_iso(),
+             mode, page_id or None, meta["rel_path"], detail, reference, res.get("source") or "none"))
+        aid = cur.lastrowid
+    return {"ok": True, "id": aid, "source": res.get("source") or "none", "score": score_val,
+            "recognized": res.get("recognized") or "", "scores": scores, "words": res.get("words") or [],
+            "bad_words": bad_words, "feedback": feedback, "awarded": awarded,
+            "note": res.get("pa_reason") or res.get("stt_error") or ""}
+
+
+@router.get("/attempts")
+def list_attempts(page_id: int | None = None, mode: str | None = None, limit: int = 20):
+    sql = ("SELECT id, profile_id, mode, page_id, recognized_text, correction, score, source, audio_path, created_at "
+           "FROM english_attempts")
+    where, params = [], []
+    if page_id:
+        where.append("page_id=?"); params.append(page_id)
+    if mode:
+        where.append("mode=?"); params.append(mode)
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY id DESC LIMIT ?"
+    params.append(max(1, min(int(limit), 100)))
+    rows = [dict(r) for r in db.query(sql, tuple(params))]
+    for r in rows:
+        ap = r.get("audio_path")
+        r["has_audio"] = bool(ap) and (config.FILES_DIR / ap).exists()
+        r.pop("audio_path", None)
+    return {"attempts": rows}
+
+
+@router.get("/attempts/{aid}/audio")
+def attempt_audio(aid: int):
+    row = db.query_one("SELECT audio_path FROM english_attempts WHERE id=?", (aid,))
+    if not row or not row["audio_path"]:
+        raise HTTPException(404, "오디오 없음")
+    try:
+        return utils.file_response(row["audio_path"], "audio/wav")
+    except FileNotFoundError:
+        raise HTTPException(404, "오디오 파일 없음")
+
+
+@router.delete("/attempts/{aid}")
+def delete_attempt(aid: int):
+    row = db.query_one("SELECT audio_path FROM english_attempts WHERE id=?", (aid,))
+    if not row:
+        raise HTTPException(404, "시도시 이력이 없습니다")
+    with db.tx() as c:
+        c.execute("DELETE FROM english_attempts WHERE id=?", (aid,))
+    if row["audio_path"]:
+        try:
+            (config.FILES_DIR / row["audio_path"]).unlink(missing_ok=True)
+        except OSError:
+            pass
+    return {"ok": True, "deleted": aid}
+
+
+@router.post("/target-sentence")
+def target_sentence(payload: dict):
+    """그림 모드 짧은 목표 문장 — LLM 생성 + 캐시(english_targets, 페이지×단계). 이미 있으면 캐시 반환."""
+    page_id = int(payload.get("page_id") or 0)
+    level = int(payload.get("level") or 1)
+    if not page_id:
+        raise HTTPException(400, "page_id 필요")
+    row = db.query_one("SELECT sentence FROM english_targets WHERE page_id=? AND level=?", (page_id, level))
+    if row and row["sentence"]:
+        return {"sentence": row["sentence"], "cached": True}
+    desc = db.query_one("SELECT text_en FROM english_phrase_cache WHERE page_id=? AND level=?", (page_id, level))
+    text_en = (desc["text_en"] if desc else "") or ""
+    if not text_en.strip():
+        raise HTTPException(400, "AI 설명이 아직 없어요 — 먼저 '🔊 AI가 읽어주기'로 설명을 생성하세요")
+    sys = ("아래 그림 설명에서 아이가 말할 수 있는 짧은 영어 목표 문장 하나(5~12단어, 초등학교 수준)를 만들어. "
+           "문장만 출력하고(인용부호·설명 없이) 끝내.")
+    try:
+        s = (llm._call(sys, text_en, "read") or "").strip()
+    except Exception as e:
+        raise HTTPException(502, f"목표 문장 생성 실패: {type(e).__name__}: {str(e)[:100]}")
+    s = s.strip().strip('"').strip("'").splitlines()[0][:200] if s else ""
+    if not s:
+        raise HTTPException(502, "목표 문장 생성 실패(빈 응답)")
+    with db.tx() as c:
+        c.execute("INSERT INTO english_targets(page_id, level, sentence, created_at) VALUES (?,?,?,?) "
+                  "ON CONFLICT(page_id, level) DO UPDATE SET sentence=excluded.sentence, created_at=excluded.created_at",
+                  (page_id, level, s, utils.now_iso()))
+    return {"sentence": s, "cached": False}

@@ -150,6 +150,8 @@
 ## 6. 말하기 채점 설계 — 문법 + 발음
 
 > 한 번 녹음으로 **문법과 발음 두 카드를 동시에** 낸다. 둘은 서로 다른 파이프라인이다.
+>
+> **구현 상태(2026-12-16)**: 하이브리드로 구현 완료 — Azure 발음평가(PA) 객관 점수 + LLM 한국어 피드백, PA 미설정·실패 시 Groq Whisper STT 비교 "참조 점수"로 폴백. 제자리 3버튼 녹음(새창 없음)·이력(다시 듣기·삭제)·게이미피케이션 연동 포함 — 상세 §15.10.
 
 ### 6.1 두 파이프라인
 ```
@@ -210,7 +212,7 @@
 - 데이터: `profiles` · `gamification`(이름으로 구분).
 - 규칙(예): **하루 1세션 이상 시 Streak+1**(하루 비우면 초기화), 누적 학습량으로 레벨, 특정 조건 배지.
 - 표시: 학습 탭 진행 카드 · 홈 위젯.
-- **현재 구현 상태**: 포인트/레벨 누적만(활동 +10점, 100점당 +1레벨). streak 자동 계산은 미구현(§13-6).
+- **현재 구현 상태**: 포인트/레벨 누적(활동 +10점, 100점당 +1레벨). streak 자동 계산은 미구현(§13-6). **채점 연동(2026-12-16)**: 시도시 채점 시 점수 부여 — 종합 90+ **20pt** / 70+ **10pt** / 그 외·무점수 **5pt(참여)** (§15.10).
 
 ---
 
@@ -366,9 +368,44 @@ data/files/english/{따라읽기|그림보고말하기}/{시리즈ID}/{책ID}/
 ### 15.9 자격증명
 - **`data/secrets/_cred_key.json`** — **유일한 위치**(2026-12-16부터 루트 `secrets/` 미읽음). 예: `docs/_cred_key.example.json` 복사. 빈 값 무시·화면 입력 > 파일. git 제외.
 
-### 15.10 남은 단계
-- **녹음 → STT → 문법·발음 채점 → 결과 카드** 실연결(STT 미구현). 단, 녹음 대화상자는 2026-12-16부터 학습 탭 🎙 버튼에 연결됨(recorder.js 공용): ● 시작 / ■ 정지 + **무음 3초 지속 시 자동 정지**(Web Audio RMS 임계치). 녹음 후에는 "녹음 완료" 안내만 표시(채점 연결 전 — 음성은 저장하지 않음).
-- 그림 비전 모델의 실측 품질/한도 관리, 게이미피케이션 규칙.
+### 15.10 녹음 & 채점 (2026-12-16 구현)
+
+> 제자리 녹음 → Azure 발음평가 + LLM 피드백 하이브리드. 사용자 결정: (1) 하이브리드 (2) 클라이언트 WAV 캡처 (3) 이력 저장 + 게이미피케이션 + 다시 듣기·삭제 (4) 그림 모드 참고 = AI 설명 전문 + 짧은 목표 문장 병행.
+
+**녹음(프론트)** — `recorder.js`의 `createMicRecorder()`:
+- 학습 화면 **제자리 3버튼**(새창/모달 없음): `🎙 녹음 시작` / `■ 정지` / `📤 전송&분석` + **채점 프로필** 선택(게이미피케이션 대상).
+- **ScriptProcessor로 PCM 직접 캡처 → 16kHz mono 16bit WAV 조립**(Azure PA 입력 요건 — 서버 ffmpeg 변환 불필요). 무음 3초 자동 정지는 일기 dialog와 동일 기준(RMS 0.012).
+- 버튼 상태: 녹음 중 시작 비활성·정지 활성 → 정지(또는 자동) 후 전송 활성. 마이크 권한 거부 시 인라인 안내(모달 없음).
+
+**채점(백엔드)** — `POST /english/assess`(multipart: file/reference_text/mode/page_id/profile_id/level):
+```
+WAV 업로드(2KB 미만 → 400 "녹음이 너무 짧아요")
+ ├─ ① Azure PA(발음평가 엔진=azure + 키): app/pa.py — HundredMark(0~100)·Granularity=Phoneme·EnableMiscue·Prosody
+ │     → 4차원(Accuracy/Fluency/Completeness/Prosody) + PronScore 종합 + 단어별 ErrorType·음소 점수
+ ├─ ② PA 실패/미설정 폴백: Groq Whisper STT(read→common 1~3순위 키 재사용) → 참고텍스트와 difflib 단어 유사도 = "참조 점수"(Azure 점수 아님 — UI에 명시)
+ └─ ③ LLM(read 스코프) 한국어 피드백(격려·연습 제안) — 실패 시 템플릿(점수·나쁜 단어 조립)
+→ english_attempts 저장(mode/page_id/audio_path/detail(JSON 전체)/reference_text/source) + 게이미피케이션 점수(90+ 20 / 70+ 10 / 참여 5)
+```
+- **참고 텍스트**: 따라읽기 = 페이지 OCR 원문. 그림 모드 = `채점 참고` 드롭다운 — **AI 설명 전문**(phrase_cache text_en) / **짧은 목표 문장**(`POST /english/target-sentence` — LLM 생성 + `english_targets` 캐시(페이지×단계), 설명 없으면 400) / **자유 말하기**(참고 없음 → unscripted, 완전성·억양 표시 생략).
+- **SDK 미설치 환경 대응**: `azure-cognitiveservices-speech`는 **lazy import** — 미설치여도 앱 기동·폴백 체인 정상(`"Speech SDK 미설치"` 사유로 ② 진행). 프로덕션(conda mybabyportal)에서 실제 Azure 채점 쓰려면 `pip install azure-cognitiveservices-speech` 필요.
+- **PA 실패 사유 진단**: 인식 취소(인증 실패 등)는 `CancellationReason + 오류 상세`까지 reason에 실음(401 키 오류 즉시 구분 — §15.9 test-azure와 동일 가치).
+
+**이력·재생·삭제**:
+- `GET /english/attempts?page_id=&mode=&limit=` — 목록(has_audio 포함, audio_path 미노출). 학습 화면 하단 **📜 지난 시도시** 카드(최대 10건): 시각·모드·출처·점수·인식텍스트.
+- `GET /english/attempts/{id}/audio` — **▶ 다시 듣기**(WAV 서빙). `DELETE /english/attempts/{id}` — **✕ 삭제**(confirm 후 행·DB·오디오 파일 동시 삭제).
+- 저장 위치: `data/files/english-attempts/{page_id}/{uid}_rec.wav`.
+
+**결과 카드**(`renderAssessResult`): 종합 PronScore 원형 배지(90↑금색🌟/70↑초록👍/이하주황💪, 참조 점수는 "(참조 점수)" 표기) + 4차원 파스텔 막대(없는 차원은 숨김) + **단어별 ErrorType 색 칩**(초록/노랑/빨강, 탭 🔍 시 음소별 점수) + 인식 텍스트 + 🤖 LLM 피드백 + `🎙 다시 녹음` 버튼.
+
+**DB**: `english_attempts` 확장 — `mode/page_id/audio_path/detail/reference_text/source`(CREATE 신규 정의 + `_add_column_if_missing` 멱등 migrate) · `english_targets(page_id, level, sentence, UNIQUE(page_id,level))` 신규.
+
+**설정**: `GET /settings`에 `speaking_ready`(= Azure PA 가능 **또는** LLM read 가능 — 하나라도 있으면 녹음 버튼 활성) 추가.
+
+**검증(2026-12-16)**: pa.py 파서 피처스트 8/8 · Python312 실 SDK 가짜키 → 401 인증 오류 reason 정확 추출 · 서버 E2E 18건(SDK 없음 폴백 체인·저장·이력·오디오·삭제·target-sentence 400/502·게이미 5pt) · 브라우저 UI(3버튼 상태 전이·모달 없음·마이크 거부 인라인 안내·그림 모드 참고 드롭다운 3옵션·이력 ▶/✕ 동작) 전부 통과.
+
+### 15.11 남은 단계
+- 그림 비전 모델의 실측 품질/한도 관리, 게이미피케이션 규칙(streak 등).
+- Azure PA 실측 품질(실제 목소리·실제 키) — 검증은 파서 단위 + SDK 폴백 경로까지(실 키는 미보유).
 
 ## 16. 참고
 - roadmap: [roadmap.md](roadmap.md) §2.6 · §3 · §4(P6) · §5.1(#4,#5) · §7

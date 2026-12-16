@@ -292,6 +292,8 @@ def get_settings():
             "azure_speech_region": azure_region(),
             "azure_key_set": bool(_azure_key()),
             "speaking_available": speaking_available(),
+            # 녹음 채점 가능 여부: Azure PA 준비 또는 LLM 폴백(STT→비교 참조 점수) 가능 — 둘 중 하나면 녹음 버튼 활성
+            "speaking_ready": speaking_available() or llm.is_available("read"),
             "speaking_enabled": speaking_enabled(),
             "english_llm_engine": llm.llm_config()["engine"],
             # 공통 1순위 엔진 출처: "db"=DB 저장값 / "file"=secrets 파일 폴백(화면 안내용 — "강제로 groq" 착시 방지)

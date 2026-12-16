@@ -45,3 +45,10 @@ edge-tts
 
 # ── 선택(상세): 말하기 채점(STT) — 후속 ──────────────────
 # faster-whisper              # 음성인식(STT, 로컬)
+
+# ── 선택: 영어 발음 채점(Azure Pronunciation Assessment) ──
+# 학습 탭 녹음 → Azure PA 정밀 채점(4차원+종합 점수)에 사용.
+# 미설치해도 앱은 정상 동작(폴백: Groq Whisper STT '참조 점수' + LLM 피드백) — lazy import.
+# 실제 Azure 채점을 쓰려면 설치:  pip install azure-cognitiveservices-speech
+# (설정→영어에서 발음 평가를 'azure'로 + data/secrets/_cred_key.json의 azure_speech 키 필요)
+# azure-cognitiveservices-speech
