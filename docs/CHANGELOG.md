@@ -4,14 +4,15 @@
 > 각 날짜의 **핵심** 요약과 함께 커밋 해시·제목 원문을 그대로 나열합니다.
 > 모듈별 상세 설계·구현 현황은 `docs/Module*.md`가 기준이며, 이 문서는 이력 색인입니다.
 >
-> 마지막 업데이트: 2026-12-16 · 총 124커밋
+> 마지막 업데이트: 2026-12-16 · 총 126커밋
 
 ---
 
-## 2026-12-16 (22커밋)
+## 2026-12-16 (24커밋)
 
 **핵심**
 
+- **시도시 이력에 피드백 행 표시**: 지난 시도시 각 행 아래 **💬 피드백 1줄**(말줄임) 표시 — 클릭하면 전체 보기(pre-wrap)/다시 클릭하면 접기 토글. `correction` 컬럼은 구현 당시부터 시도마다 저장되고 `GET /english/attempts`도 반환했으나 이력 카드에 노출되지 않던 것. 삭제는 기존대로 **행 + 녹음 파일 동시 삭제**(E2E 재확인: 삭제 후 wav 0개). 검증: assess E2E(템플릿 피드백 저장) + 브라우저(행 렌더·토글 왕복·삭제 소멸). `main.js?v=102`
 - **Azure 발음평가 SDK 설치 안내 — README·SETUP 반영**: 프로덕션에서 "Speech SDK 미설치 → STT 폴백"이 뜨는 걸 설치 절차로 안내 — SETUP §1 선택 항목 + §8 트러블슈팅 row("Speech SDK 미설치" → pip install 명령) + §12 "Azure 발음평가 — SDK 설치" 소절(conda activate → `pip install azure-cognitiveservices-speech` → import 확인 명령, 미설치 시 Groq Whisper STT 참조점수 폴백 동작, 설치 후 엔진 azure·재시작, 401=키/리전 구분, Module6_녹음채점.md §9 참조). README §3 영어 불릿(녹음·채점 기능 요약)·§4 빠른시작 SDK 인용 블록·§7 이력 line·§8 문서 목록 추가
 - **캘린더 이름이 ID로 보이던 문제 수정**: `gcal.calendar_catalog()`의 `"primary"` 별칭을 **구글 실제 primary 캘린더 이름(summary)으로 해석** — 그전엔 리터럴 "primary"가 칩·일정 태그에 그대로 노출됐음. 아울러 구글 연결 실패 시 캘린더 화면에 **연결 문제 배너**(재연결 + `calendar_labels` 키가 `calendar_ids.main` ID와 정확한지 확인 안내 — `/calendar/calendars`의 `error` 필드를 그동안 UI가 활용 안 함) 표시. 검증: catalog 해석 단위테스트 5/5(primary 별칭·라벨 우선·실제 ID 혼합·미연결 폴백·summary 없음) + 브라우저 배너 노출·일정 제목 정상 표시 확인. `main.js?v=101`
 - **녹음·채점 상세 문헌**: `docs/Module6_녹음채점.md` 신규(`caabe85`) — 제자리 녹음 3버튼·Azure PA 점수 5종/ErrorType·폴백 체인·API 명세 5엔드포인트·DB 스키마·결과 카드 UI·프로덕션 설정 가이드(SDK 설치·키·제약)·검증 결과를 한 곳에 정리, Module6 §15.10에서 참조
@@ -44,6 +45,7 @@
 - `caabe85` docs(문서): 녹음·채점 상세 문헌 추가 — Module6_녹음채점.md
 - `1fb8a5c` fix(캘린더): 캘린더 이름이 ID로 보이던 문제 — primary 별칭 해석 + 연결 문제 배너
 - `e8a84bf` docs(설치): Azure 발음평가 SDK 설치 안내 추가 — README·SETUP
+- `be19aa5` feat(영어): 시도시 이력에 피드백 행 표시 — 클릭하면 전체 보기
 
 ---
 
