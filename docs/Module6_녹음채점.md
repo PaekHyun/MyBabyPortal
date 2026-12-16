@@ -11,7 +11,7 @@
 | --- | --- | --- |
 | 1 | 분석 방식 | **C(하이브리드)** — Azure PA 객관 점수 + LLM 한국어 피드백 |
 | 2 | 녹음 포맷 | **(a) 클라이언트 WAV 캡처** — 브라우저가 16kHz mono 16bit PCM WAV 직접 조립(서버 ffmpeg 변환 불필요) |
-| 3 | 이력 | **english_attempts 저장 + 게이미피케이션 점수** — 3-1: history **재생·정지**·**선택 삭제** |
+| 3 | 이력 | **english_attempts 저장 + 게이미피케이션 점수** — 3-1: 이력 **재생·정지**·**선택 삭제**·**📊 Azure 상세 표시(차원 점수·단어별)** |
 | 4 | 그림 모드 참고 텍스트 | **AI 설명 전문 그대로 + 별도 짧은 목표 문장** 병행(드롭다운 선택) |
 
 추가 요구(이전 턴): 녹음시작 시 **새창(모달) 금지** — 학습 화면 **제자리 3버튼**(녹음시작/정지/전송&분석).
@@ -168,7 +168,7 @@
 
 | 메서드·경로 | 동작 |
 | --- | --- |
-| `GET /english/attempts?page_id=&mode=&limit=` | 목록(최대 100, 기본 20) — `correction`(시도별 저장 피드백)·`has_audio` 포함, `audio_path` 미노출. 학습 화면은 page_id별 최대 10건 |
+| `GET /english/attempts?page_id=&mode=&limit=` | 목록(최대 100, 기본 20) — correction(시도별 저장 피드백)·**detail(scores/words/bad_words JSON 파싱)·reference_text** 포함, has_audio(audio_path 미노출). 학습 화면은 page_id당 최대 10건 + 📊 상세 패널(4차원 막대·단어별 ErrorType 칩·음소 점수) |
 | `GET /english/attempts/{id}/audio` | WAV 서빙(**▶ 재생**) — 없으면 404 |
 | `DELETE /english/attempts/{id}` | 행 + 오디오 파일 동시 삭제(**✕ 삭제**, confirm 후 호출) — 없으면 404 |
 

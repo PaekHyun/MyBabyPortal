@@ -294,6 +294,38 @@ async function sendAssess(p, st) {
   }
 }
 
+// ── 발음 결과 공용 렌더(결과 카드/이력 상세 📊) — 4차원 막대 + 단어별 ErrorType 색 칩(🔍 음소별 점수) ──
+function paBars(s) {
+  const bar = (label, v) => v == null ? "" :
+    `<div style="display:flex;align-items:center;gap:8px;margin-top:4px">
+      <span class="muted" style="width:70px;font-size:13px">${label}</span>
+      <div style="flex:1;height:10px;background:#eee;border-radius:5px;overflow:hidden"><div style="width:${Math.max(0, Math.min(100, v))}%;height:100%;background:${v >= 80 ? "#a8d5ba" : v >= 60 ? "#ffe0a3" : "#f4b8b0"}"></div></div>
+      <b style="width:34px;text-align:right;font-size:13px">${v}</b>
+    </div>`;
+  const hasBars = s.accuracy != null || s.fluency != null || s.completeness != null || s.prosody != null;
+  return hasBars
+    ? `<div style="margin-top:8px">${bar("발음 정확도", s.accuracy)}${bar("유창함", s.fluency)}${bar("완전성", s.completeness)}${bar("억양·리듬", s.prosody)}</div>` : "";
+}
+function paWordChips(words) {
+  const wordColor = (w) => {
+    const e = w.error || "None";
+    if (e === "Mispronunciation") return "#f4b8b0";
+    if (e === "Omission" || e === "Insertion") return "#e0e0e0";
+    if (e === "UnexpectedBreak" || e === "MissingBreak" || e === "Monotone") return "#ffe0a3";
+    const a = w.accuracy;
+    if (a == null) return "#c8e6c9";
+    return a >= 80 ? "#c8e6c9" : a >= 60 ? "#ffe0a3" : "#f4b8b0";
+  };
+  return (words || []).length
+    ? `<div style="margin-top:8px;line-height:2.1">${(words || []).map((w) => {
+        const ph = (w.phonemes || []).length
+          ? ` <details style="display:inline"><summary style="display:inline;cursor:pointer;font-size:11px">🔍</summary><div style="margin-top:2px">${w.phonemes.map((pp) => `<span class="tag" style="font-size:11px;background:${(pp.accuracy ?? 100) >= 80 ? "#c8e6c9" : (pp.accuracy ?? 0) >= 60 ? "#ffe0a3" : "#f4b8b0"}">${esc(pp.phoneme)} ${pp.accuracy ?? "-"}</span>`).join(" ")}</div></details>`
+          : "";
+        return `<span class="tag" style="background:${wordColor(w)}" title="${esc(w.error)}${w.accuracy != null ? " " + w.accuracy : ""}">${esc(w.word)}</span>${ph}`;
+      }).join(" ")}</div>
+      <div class="muted" style="font-size:12px;margin-top:2px">초록=좋음 · 노랑=어색함 · 빨강=오발음 · 🔍=음소별 점수</div>` : "";
+}
+
 function renderAssessResult(r, ref, refLabel) {
   const box = $("#enResult");
   if (!box) return;
@@ -312,34 +344,9 @@ function renderAssessResult(r, ref, refLabel) {
       ${r.awarded ? `<span class="tag" style="margin-left:auto">🎉 +${r.awarded}pt</span>` : ""}
     </div>`;
   }
-  // 4차원 막대(Accuracy/Fluency/Completeness/Prosody) — 없는 차원은 숨김(자유 말하기 등)
-  const bar = (label, v) => v == null ? "" :
-    `<div style="display:flex;align-items:center;gap:8px;margin-top:4px">
-      <span class="muted" style="width:70px;font-size:13px">${label}</span>
-      <div style="flex:1;height:10px;background:#eee;border-radius:5px;overflow:hidden"><div style="width:${Math.max(0, Math.min(100, v))}%;height:100%;background:${v >= 80 ? "#a8d5ba" : v >= 60 ? "#ffe0a3" : "#f4b8b0"}"></div></div>
-      <b style="width:34px;text-align:right;font-size:13px">${v}</b>
-    </div>`;
-  const hasBars = s.accuracy != null || s.fluency != null || s.completeness != null || s.prosody != null;
-  const bars = hasBars
-    ? `<div style="margin-top:8px">${bar("발음 정확도", s.accuracy)}${bar("유창함", s.fluency)}${bar("완전성", s.completeness)}${bar("억양·리듬", s.prosody)}</div>` : "";
-  // 단어 칩(ErrorType/정확도 색) + 🔍 음소별 점수(접힘)
-  const wordColor = (w) => {
-    const e = w.error || "None";
-    if (e === "Mispronunciation") return "#f4b8b0";
-    if (e === "Omission" || e === "Insertion") return "#e0e0e0";
-    if (e === "UnexpectedBreak" || e === "MissingBreak" || e === "Monotone") return "#ffe0a3";
-    const a = w.accuracy;
-    if (a == null) return "#c8e6c9";
-    return a >= 80 ? "#c8e6c9" : a >= 60 ? "#ffe0a3" : "#f4b8b0";
-  };
-  const chips = (r.words || []).length
-    ? `<div style="margin-top:8px;line-height:2.1">${(r.words || []).map((w) => {
-        const ph = (w.phonemes || []).length
-          ? ` <details style="display:inline"><summary style="display:inline;cursor:pointer;font-size:11px">🔍</summary><div style="margin-top:2px">${w.phonemes.map((pp) => `<span class="tag" style="font-size:11px;background:${(pp.accuracy ?? 100) >= 80 ? "#c8e6c9" : (pp.accuracy ?? 0) >= 60 ? "#ffe0a3" : "#f4b8b0"}">${esc(pp.phoneme)} ${pp.accuracy ?? "-"}</span>`).join(" ")}</div></details>`
-          : "";
-        return `<span class="tag" style="background:${wordColor(w)}" title="${esc(w.error)}${w.accuracy != null ? " " + w.accuracy : ""}">${esc(w.word)}</span>${ph}`;
-      }).join(" ")}</div>
-      <div class="muted" style="font-size:12px;margin-top:2px">초록=좋음 · 노랑=어색함 · 빨강=오발음 · 🔍=음소별 점수</div>` : "";
+  // 4차원 막대 + 단어 칩(🔍 음소별 점수) — 이력 상세 📊와 공용 렌더(paBars/paWordChips)
+  const bars = paBars(s);
+  const chips = paWordChips(r.words || []);
   const rec = r.recognized ? `<div class="muted" style="margin-top:8px;font-size:13px">🗣 인식된 말: "${esc(r.recognized)}"</div>` : "";
   const fb = r.feedback ? `<div style="margin-top:8px;padding:8px 10px;background:#fdf6e3;border-radius:8px;font-size:${_cfg.en_fb_font_size || 18}px;line-height:${lhOf(_cfg.en_fb_line_height)}">🤖 ${nl2br(r.feedback)}</div>` : "";
   const note = (!isAzure && r.note) ? `<div class="muted" style="margin-top:6px;font-size:12px">참고: ${esc(r.note)}</div>` : "";
@@ -353,6 +360,23 @@ function renderAssessResult(r, ref, refLabel) {
     if (stBox) { stBox.textContent = "다시 녹음할 준비 — 🎙 녹음 시작을 누르세요."; stBox.style.color = ""; }
     const b1 = $("#enRecStart"); if (b1) b1.disabled = false;
   };
+}
+
+// 이력 상세(📊) — Azure 결과 JSON(detail 컬럼) 유무 + 패널 렌더(paBars/paWordChips 공용)
+function hasDet(a) {
+  const d = a.detail || {};
+  return (d.words || []).length > 0 || Object.values(d.scores || {}).some((v) => v != null);
+}
+function detPanel(a) {
+  const d = a.detail || {};
+  const dims = Object.values(d.scores || {}).some((v) => v != null);
+  return `<div data-detbox="${a.id}" style="display:none;margin:4px 0 2px 100px;padding:6px 10px;background:#fbf7ee;border-radius:8px">
+    ${a.reference_text ? `<div class="muted" style="font-size:12px">🎯 기준 문장: ${esc(a.reference_text)}</div>` : ""}
+    ${dims ? paBars(d.scores || {}) : ""}
+    ${paWordChips(d.words || [])}
+    ${(d.bad_words || []).length ? `<div class="muted" style="font-size:12px;margin-top:2px">연습 단어: ${esc(d.bad_words.join(", "))}</div>` : ""}
+    ${a.source !== "azure" && (d.pa_reason || d.stt_error) ? `<div class="muted" style="font-size:12px;margin-top:2px">참고: ${esc(d.pa_reason || d.stt_error)}</div>` : ""}
+  </div>`;
 }
 
 async function loadHistory(p) {
@@ -370,9 +394,11 @@ async function loadHistory(p) {
         <b style="width:44px;font-size:13px">${a.score != null ? a.score + "점" : "-"}</b>
         <span class="muted" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px" title="${esc(a.recognized_text || "")}">${esc(a.recognized_text || "(인식 없음)")}</span>
         ${a.has_audio ? `<button class="ghost" data-play="${a.id}" title="재생">▶</button><button class="ghost" data-stop title="정지">■</button>` : ""}
+        ${hasDet(a) ? `<button class="ghost" data-det="${a.id}" title="Azure 상세 결과(차원 점수·단어별)">📊</button>` : ""}
         <button class="ghost" data-del="${a.id}" title="삭제">✕</button>
       </div>
       ${a.correction ? `<div data-fb title="클릭하면 전체 보기/접기" style="font-size:${_cfg.en_fb_font_size || 18}px;line-height:${lhOf(_cfg.en_fb_line_height)};color:#8a7a66;margin:2px 0 0 100px;cursor:pointer;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">💬 ${esc(a.correction)}</div>` : ""}
+      ${hasDet(a) ? detPanel(a) : ""}
     </div>`).join("") + `</div>`;
   box.querySelectorAll("[data-play]").forEach((b) => b.onclick = () => playAttempt(b.dataset.play));
   box.querySelectorAll("[data-stop]").forEach((b) => b.onclick = () => stopAudio());
@@ -387,6 +413,11 @@ async function loadHistory(p) {
     el.dataset.exp = exp ? "" : "1";
     el.style.display = exp ? "-webkit-box" : "block";
     el.style.webkitLineClamp = exp ? "2" : "none";
+  });
+  // 📊 상세 패널 토글(4차원 막대·단어 칩·기준 문장) — data-det/data-detbox(다른 컨트롤과 속성 분리)
+  box.querySelectorAll("[data-det]").forEach((b) => b.onclick = () => {
+    const p = box.querySelector(`[data-detbox="${b.dataset.det}"]`);
+    if (p) p.style.display = p.style.display === "none" ? "block" : "none";
   });
 }
 

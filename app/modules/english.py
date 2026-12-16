@@ -888,7 +888,8 @@ async def assess(file: UploadFile = File(...), reference_text: str = Form(""),
 
 @router.get("/attempts")
 def list_attempts(page_id: int | None = None, mode: str | None = None, limit: int = 20):
-    sql = ("SELECT id, profile_id, mode, page_id, recognized_text, correction, score, source, audio_path, created_at "
+    sql = ("SELECT id, profile_id, mode, page_id, recognized_text, correction, score, source, audio_path, "
+           "detail, reference_text, created_at "
            "FROM english_attempts")
     where, params = [], []
     if page_id:
@@ -901,9 +902,13 @@ def list_attempts(page_id: int | None = None, mode: str | None = None, limit: in
     params.append(max(1, min(int(limit), 100)))
     rows = [dict(r) for r in db.query(sql, tuple(params))]
     for r in rows:
-        ap = r.get("audio_path")
+        ap = r.pop("audio_path", None)
         r["has_audio"] = bool(ap) and (config.FILES_DIR / ap).exists()
-        r.pop("audio_path", None)
+        d = r.pop("detail", None)
+        try:
+            r["detail"] = json.loads(d) if d else None   # Azure 상세(scores/words/bad_words…) — 낡은 행 NULL/깨진 JSON → None
+        except (TypeError, ValueError):
+            r["detail"] = None
     return {"attempts": rows}
 
 

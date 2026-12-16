@@ -608,7 +608,8 @@ def test_llm(payload: dict):
     overrides = 설정 화면의 **현재 입력값**: 엔진이 'none'/빈값이 아니면 적용(저장 안 했어도 테스트됨),
     api_key는 비어 있지 않을 때만 적용(빈칸 = 저장된 키 사용 — 저장과 동일 의미), model/base_url은 그대로 반영.
     용도 엔진이 'none'이면 _stage_cfg가 공통 폴백한 실효 설정으로 테스트한다(런타임과 동일 경로).
-    picture 용도는 초소형 이미지를 실제로 보내 **비전**을 검증, 나머지는 텍스트 ping.
+    picture 용도는 초소형 이미지를 실제로 보내 **비전**을 검증한다 — 모델이 이미지를 미지원하면(예: groq 텍스트 모델 400)
+    자동으로 텍스트 ping으로 연결성을 재검증하고 안내(note)를 내려준다. 그 외 용도는 텍스트 ping.
     """
     import os
     import time
@@ -652,12 +653,28 @@ def test_llm(payload: dict):
     t0 = time.time()
     try:
         if img:
-            out = llm._call_engine(c, "You are a connectivity test. Answer in one word.",
-                                   "What is the dominant color of this image?", image_path=img)
-        else:
-            out = llm._call_engine(c, "You are a connectivity test. Reply with exactly: OK", "ping")
-        return {**base, "ok": True, "ms": int((time.time() - t0) * 1000), "vision": bool(img),
-                "reply": (out or "").strip()[:60]}
+            # ① 비전 호출(이미지 포함) — 이미지를 지원하지 않는 모델(예: groq 텍스트 모델)은 예외
+            try:
+                out = llm._call_engine(c, "You are a connectivity test. Answer in one word.",
+                                       "What is the dominant color of this image?", image_path=img)
+                return {**base, "ok": True, "ms": int((time.time() - t0) * 1000), "vision": True,
+                        "reply": (out or "").strip()[:60], "note": note}
+            except Exception as ve:  # noqa: BLE001
+                verr = f"{type(ve).__name__}: {str(ve)[:110]}"
+            # ② 비전 실패 → 텍스트 ping으로 키·모델 연결성 재검증(비전 지원 여부와 별개 — 같은 groq 키/모델이
+            #    따라읽기 테스트는 통과하는데 그림 테스트만 실패하는 상황을 연결 실패로 오해하지 않게)
+            try:
+                out = llm._call_engine(c, "You are a connectivity test. Reply with exactly: OK", "ping")
+            except Exception as te:  # noqa: BLE001
+                return {**base, "ok": False, "reason": "call_failed", "ms": int((time.time() - t0) * 1000),
+                        "vision": True, "detail": f"비전: {verr} / 텍스트: {type(te).__name__}: {str(te)[:110]}"}
+            vnote = (f"비전 호출 실패({verr}) — 키·모델 연결은 텍스트로 확인. "
+                     f"그림 설명 생성에는 비전 지원 모델/엔진이 필요")
+            return {**base, "ok": True, "ms": int((time.time() - t0) * 1000), "vision": False,
+                    "reply": (out or "").strip()[:60], "note": (note + " · " + vnote) if note else vnote}
+        out = llm._call_engine(c, "You are a connectivity test. Reply with exactly: OK", "ping")
+        return {**base, "ok": True, "ms": int((time.time() - t0) * 1000), "vision": False,
+                "reply": (out or "").strip()[:60], "note": note}
     except Exception as e:  # noqa: BLE001
         return {**base, "ok": False, "reason": "call_failed", "ms": int((time.time() - t0) * 1000),
                 "vision": bool(img), "detail": f"{type(e).__name__}: {str(e)[:150]}"}

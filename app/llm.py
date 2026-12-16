@@ -151,7 +151,8 @@ def _data_uri(image_path: str) -> str | None:
 def _call_engine(c: dict, system: str, user: str, image_path: str | None = None) -> str:
     """단일 단계(설정 c)로 LLM 호출. image_path 가 있으면 비전(이미지 입력)으로 전송.
 
-    비전 미지원 엔진/모델이면 이미지 없이 텍스트만 전송(호환).
+    엔진/모델이 이미지를 미지원하면 예외를 올린다(조용한 텍스트 폴백 없음 — 그림 설명을 지어내게 되므로).
+    호출부가 처리한다: 설정 연결 테스트는 비전 실패 시 텍스트 ping으로 연결성을 재검증한다.
     """
     eng = c["engine"]
     model = c["model"]

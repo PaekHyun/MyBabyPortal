@@ -196,7 +196,7 @@
 | **키 입력/저장** | 입력 → `data/secrets/_cred_key.json`(git 제외). 미입력 시 해당 옵션 비활성 | 평문 로그 금지 |
 
 - **적용 범위**: 영어(모듈 6)뿐 아니라 **모듈 3 아이 일기의 AI 대화 가이드(vision)** 등 전역 LLM 소비처가 같은 설정을 공유한다.
-- **연결 테스트**: 선택 엔진의 사용 가능 여부를 설정 화면에서 즉시 확인.
+- **연결 테스트**: 선택 엔진의 사용 가능 여부를 설정 화면에서 즉시 확인. picture 용도는 실제 그림으로 **비전까지** 검증 — 모델이 이미지를 미지원하면(예: groq 텍스트 모델 400) 자동으로 텍스트 ping으로 연결성을 재검증하고 note로 안내한다(그림 설명 생성에는 비전 지원 모델/엔진 필요).
 
 ### 7.2 자격증명 파일 규약
 - **`data/secrets/_cred_key.json`** — **유일한 위치**(git 제외). JSON 형식이며 공통/용도별 순위 섹션(`llm`·`llm2`·`llm3`, `llm_read`·`llm_read2`·`llm_read3`, `llm_picture`·`llm_picture2`·`llm_picture3`) + `azure_speech` — 상세는 §15.9, 예시 템플릿은 `docs/_cred_key.example.json`.
@@ -393,17 +393,18 @@ WAV 업로드(2KB 미만 → 400 "녹음이 너무 짧아요")
 - **PA 실패 사유 진단**: 인식 취소(인증 실패 등)는 `CancellationReason + 오류 상세`까지 reason에 실음(401 키 오류 즉시 구분 — §15.9 test-azure와 동일 가치).
 
 **이력·재생·삭제**:
-- `GET /english/attempts?page_id=&mode=&limit=` — 목록(has_audio 포함, audio_path 미노출). 학습 화면 하단 **📜 지난 시도** 카드(최대 10건): 시각·모드·출처·점수·인식텍스트 + ▶재생·■정지·✕삭제.
+- `GET /english/attempts?page_id=&mode=&limit=` — 목록(최대 100, 기본 20) — correction(시도별 저장 피드백)·**detail(scores/words/bad_words JSON 파싱)·reference_text** 포함, has_audio만(audio_path 미노출). 학습 화면 하단 **📜 지난 시도** 카드(최대 10건): 시각·모드·출처·점수·인식텍스트 + ▶재생·■정지·✕삭제 + **📊 Azure 상세 패널**(4차원 막대·단어별 ErrorType 칩·🔍 음소별 점수·기준 문장·연습 단어 — 낡은 행(detail NULL)은 버튼 없음).
 - `GET /english/attempts/{id}/audio` — **▶ 재생**(WAV 서빙). `DELETE /english/attempts/{id}` — **✕ 삭제**(confirm 후 행·DB·오디오 파일 동시 삭제).
 - 저장 위치: `data/files/english-attempts/{page_id}/{uid}_rec.wav`.
 
-**결과 카드**(`renderAssessResult`): 종합 PronScore 원형 배지(90↑금색🌟/70↑초록👍/이하주황💪, 참조 점수는 "(참조 점수)" 표기) + 4차원 파스텔 막대(없는 차원은 숨김) + **단어별 ErrorType 색 칩**(초록/노랑/빨강, 탭 🔍 시 음소별 점수) + 인식 텍스트 + 🤖 LLM 피드백 + `🎙 다시 녹음` 버튼.
+**결과 카드**(`renderAssessResult`): 종합 PronScore 원형 배지(90↑금색🌟/70↑초록👍/이하주황💪, 참조 점수는 "(참조 점수)" 표기) + 4차원 파스텔 막대(없는 차원은 숨김) + **단어별 ErrorType 색 칩**(초록/노랑/빨강, 탭 🔍 시 음소별 점수) + 인식 텍스트 + 🤖 LLM 피드백 + `🎙 다시 녹음` 버튼. 4차원 막대·단어 칩은 **paBars/paWordChips로 이력 상세 📊와 공용 렌더**(동일 결과 보장).
 
 **DB**: `english_attempts` 확장 — `mode/page_id/audio_path/detail/reference_text/source`(CREATE 신규 정의 + `_add_column_if_missing` 멱등 migrate) · `english_targets(page_id, level, sentence, UNIQUE(page_id,level))` 신규.
 
 **설정**: `GET /settings`에 `speaking_ready`(= Azure PA 가능 **또는** LLM read 가능 — 하나라도 있으면 녹음 버튼 활성) 추가.
 
 **검증(2026-12-16)**: pa.py 파서 피처스트 8/8 · Python312 실 SDK 가짜키 → 401 인증 오류 reason 정확 추출 · 서버 E2E 18건(SDK 없음 폴백 체인·저장·이력·오디오·삭제·target-sentence 400/502·게이미 5pt) · 브라우저 UI(3버튼 상태 전이·모달 없음·마이크 거부 인라인 안내·그림 모드 참고 드롭다운 3옵션·이력 ▶/✕ 동작) 전부 통과.
+**검증(2026-12-16 후속)**: test-llm 비전 실패→텍스트 재검증 4시나리오(이미지 400 모의 서버) · attempts detail 노출/파싱 7건( 낡은 행 NULL 안전) · 브라우저 이력 📊 패널(막대4·칩9·토글) — API 11/11 PASS.
 
 ### 15.11 남은 단계
 - 그림 비전 모델의 실측 품질/한도 관리, 게이미피케이션 규칙(streak 등).
