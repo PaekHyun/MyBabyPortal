@@ -315,6 +315,37 @@ def get_settings():
                              "levels": {str(k): v for k, v in PIC_LEVEL_DEFAULTS.items()}}}
 
 
+def _ensure_cred_key_file() -> bool:
+    """data/secrets/_cred_key.json 이 **없으면** 현재 설정으로 생성한다(설정 저장 시 자동).
+
+    파일이 이미 있으면 **절대 덮어쓰지 않는다**(수동 편집 보존). 구조는 docs/_cred_key.example.json을 따름 —
+    DB(settings 테이블) 값을 미러: 공통/용도별(read·picture) × 1~3순위 섹션 + azure_speech.
+    """
+    if config.KEYS_FILE.exists():
+        return False
+
+    def _sec(eng_k: str, key_k: str, url_k: str, model_k: str) -> dict:
+        return {"engine": (_get(eng_k) or "none").lower(),
+                "api_key": _get(key_k) or "",
+                "base_url": _get(url_k) or "",
+                "model": _get(model_k) or ""}
+
+    out: dict = {"_안내": "설정 화면에서 저장을 누르면 자동 생성된 파일입니다. 화면 입력(DB)이 우선이고, 이 파일은 DB가 비어/none일 때 폴백으로 사용됩니다. "
+                         "다른 PC로는 그대로 복사하면 됩니다(시크릿은 data/secrets 한 곳). 템플릿: docs/_cred_key.example.json"}
+    for sfx in ("", "2", "3"):
+        out["llm" + sfx] = _sec("english_llm_engine" + sfx, "llm_api_key" + sfx, "llm_base_url" + sfx, "llm_model" + sfx)
+        out["llm_read" + sfx] = _sec("llm_read_engine" + sfx, "llm_read_api_key" + sfx, "llm_read_base_url" + sfx, "llm_read_model" + sfx)
+        out["llm_picture" + sfx] = _sec("llm_picture_engine" + sfx, "llm_picture_api_key" + sfx, "llm_picture_base_url" + sfx, "llm_picture_model" + sfx)
+    out["azure_speech"] = {"key": _get("azure_speech_key") or "",
+                           "region": _get("azure_speech_region") or "koreacentral"}
+    try:
+        config.KEYS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        config.KEYS_FILE.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 @router.put("")
 def update_settings(payload: dict):
     """설정 변경."""
@@ -470,7 +501,8 @@ def update_settings(payload: dict):
         _set("pic_level_prompts", json.dumps(clean, ensure_ascii=False))
         changed["pic_level_prompts"] = True
 
-    return {"ok": True, "changed": changed}
+    created = _ensure_cred_key_file()   # 시크릿 파일이 없으면 저장 시 자동 생성(기존 파일은 보존)
+    return {"ok": True, "changed": changed, "cred_key_file_created": created}
 
 
 _SECRET_HINTS = ("api_key",)
