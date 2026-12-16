@@ -82,6 +82,12 @@ def _stage_usable(c: dict) -> bool:
     return bool(c["api_key"])
 
 
+# 직전 _call 에서 **실제로 사용된** 엔진·단계·base (호출자 로그용).
+# llm_config()(공통 1순위)와 용도별 실제 사용 엔진이 다를 수 있어 로그 라벨로 쓰면 오해를 부른다 —
+# 예: 공통=none + 따라읽기=자체서버면 "[translate] none OK"로 보였지만 실제론 자체서버로 번역된 것.
+_last_call = {"engine": "", "stage": 0, "base": ""}
+
+
 def llm_stages(scope: str = "common") -> list[dict]:
     """용도별(read/picture/common) 사용 가능한 단계를 1→2→3 순서로 반환(폴백 체인)."""
     out = []
@@ -213,11 +219,13 @@ def _call(system: str, user: str, scope: str = "common", image_path: str | None 
     for i, c in enumerate(stages, 1):
         try:
             out = _call_engine(c, system, user, image_path=image_path)
+            _last_call.update(engine=c["engine"], stage=i, base=c.get("base_url") or "")
             if i > 1:
                 print(f"[llm] {i}단계({c['engine']}) 로 폴백 성공")
             return out
         except Exception as e:  # noqa: BLE001
             last = e
+            _last_call.update(engine=c["engine"], stage=i, base=c.get("base_url") or "")
             print(f"[llm] {i}단계({c['engine']}) 실패: {type(e).__name__}: {str(e)[:120]}")
     raise last if last else RuntimeError("LLM 호출 실패")
 
@@ -233,7 +241,7 @@ def lookup(term: str) -> dict:
     try:
         data = _extract_json(_call(sys, user, "read"))
         entries = data.get("entries") or []
-        return {"ok": True, "source": llm_config()["engine"], "term": term, "entries": entries}
+        return {"ok": True, "source": _last_call["engine"] or llm_config()["engine"], "term": term, "entries": entries}
     except Exception as ex:  # noqa: BLE001
         return {"ok": False, "reason": "error", "detail": str(ex)[:200]}
 
@@ -255,7 +263,7 @@ def describe_picture(base: str, level: int, image_path: str | None = None) -> di
     sys = _st.picture_prompt(level)   # 역할 + 단계별 지침 + 공통 규칙(설정→영어→그림 단계 프롬프트)
     try:
         data = _extract_json(_call(sys, "Describe this picture.", "picture", image_path=image_path))
-        print(f"[describe] level={level} OK (vision)")
+        print(f"[describe] level={level} OK ({_last_call['engine']}, vision)")
         return {"ok": True, "text_en": data.get("text_en", ""), "text_ko": data.get("text_ko", "")}
     except Exception as ex:  # noqa: BLE001
         print(f"[describe] 비전 실패({type(ex).__name__}): {str(ex)[:150]}")
@@ -279,8 +287,8 @@ def translate_en_to_ko(text: str, prompt: str | None = None) -> str:
     sys = (prompt or "").strip() or TRANS_SYSTEM_DEFAULT
     try:
         out = (_call(sys, t, "read") or "").strip()
-        print(f"[translate] {c['engine']} OK ({len(t)}→{len(out)}자)")
+        print(f"[translate] {_last_call['engine']}({_last_call['stage']}순위, base={_last_call['base'] or '-'}) OK ({len(t)}→{len(out)}자)")
         return out
     except Exception as e:  # noqa: BLE001
-        print(f"[translate] 실패 engine={c['engine']} base={c['base_url'] or '-'} : {type(e).__name__}: {e}")
+        print(f"[translate] 실패 엔진={_last_call['engine']}({_last_call['stage']}순위, base={_last_call['base'] or '-'}) : {type(e).__name__}: {e}")
         return ""
