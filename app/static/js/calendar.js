@@ -61,7 +61,8 @@ export async function viewCalendar() {
         <small>캘린더 이름이 ID로 표시될 수 있습니다. 구글 재연결 후 "🔄 구글 동기화"를 누르세요.
         이름이 여전히 ID면 <code>data/secrets/google_calendar.json</code>의
         <code>calendar_labels</code> 키가 <code>calendar_ids.main</code>의 ID와
-        <b>정확히 동일한지</b> 확인하세요.</small>
+        <b>정확히 동일한지</b> 확인하세요.</small><br>
+      <a href="/api/v1/calendar/oauth/start" target="_blank" rel="noopener" style="display:inline-block;margin-top:6px;padding:5px 12px;background:#d9534f;color:#fff;border-radius:8px;text-decoration:none;font-size:13px;font-weight:600">🔄 구글 재연결(새 창)</a>
       </div>`
     : "";
 

@@ -127,6 +127,21 @@ def access_token() -> str:
     }
     with httpx.Client(timeout=30) as c:
         r = c.post(TOKEN_URL, data=data)
+    if r.status_code >= 400:
+        # 400 등 오류 — 응답 본문(error/error_description)에 실제 사유가 있다
+        # (raise_for_status는 일반 메시지만 내보내 invalid_grant 사유가 배너에 그대로 노출됐음)
+        try:
+            _b = r.json()
+            _e = str(_b.get("error") or "")
+            _d = str(_b.get("error_description") or "")
+        except Exception:  # noqa: BLE001
+            _e = _d = ""
+        _known = {
+            "invalid_grant": "구글 재인증이 필요합니다 — 리프레시 토큰이 만료(동의화면 테스트 상태 7일) 또는 폐기됨",
+            "invalid_client": "client_id/client_secret 불일치 — data/secrets/google_calendar.json 확인",
+        }
+        _msg = _known.get(_e) or f"구글 토큰 요청 거부 ({_e or 'HTTP ' + str(r.status_code)})"
+        raise RuntimeError(_msg + (f" — {_d}" if _d else "") + " — /api/v1/calendar/oauth/start 로 재연결")
     r.raise_for_status()
     new = r.json()
     tok["access_token"] = new["access_token"]
