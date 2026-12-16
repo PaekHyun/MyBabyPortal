@@ -4,11 +4,11 @@
 > 각 날짜의 **핵심** 요약과 함께 커밋 해시·제목 원문을 그대로 나열합니다.
 > 모듈별 상세 설계·구현 현황은 `docs/Module*.md`가 기준이며, 이 문서는 이력 색인입니다.
 >
-> 마지막 업데이트: 2026-12-16 · 총 114커밋
+> 마지막 업데이트: 2026-12-16 · 총 116커밋
 
 ---
 
-## 2026-12-16 (12커밋)
+## 2026-12-16 (14커밋)
 
 **핵심**
 
@@ -20,6 +20,7 @@
 - **일기 음성 삭제**: 아이/부모 일기 수정창에서 각 음성 옆 ✕ 버튼 → 확인 → **즉시 삭제**(`DELETE /media/{mid}`) — 기존엔 음성 삭제 UI가 없었음(백엔드 API는 정상이었음)
 - **아이 일기 대표그림 저장 수정**: 저장 시 **고른 대표 값을 항상 전송**(`POST /entries/{id}/cover`) — 예전엔 대표가 **삭제된 경우에만** 전송해서 대표만 바꿔도 저장이 무시됐음(이제 부모 일기와 동일 동작)
 - **시크릿 파일 자동 생성**: `data/secrets/_cred_key.json`이 없으면 **💾 설정 저장 시 현재 설정 값으로 자동 생성**(공통/용도별 × 1~3순위 + azure_speech 섹션, 템플릿 구조 준용) — 기존 파일은 절대 덮어쓰지 않음(수동 편집 보존), PUT 응답 `cred_key_file_created` 플래그. 실측 8/8 PASS
+- **LLM 로그 라벨 수정**: 공통 1순위=none + 따라읽기=자체서버인데 `[translate] none OK`로 보이던 오인 — 실제 호출은 용도별(read 스코프) 스테이지를 올바르게 쓰고 있었으나 **로그 라벨이 공통 1순위 엔진을 출력**하던 것. `_last_call` 트래커로 **실제 사용된 엔진·순위·base URL**을 로그에 표기(`[translate]`/`[describe]` 성공·실패, lookup source). 실측 7/7: `openai(1순위, base=…)` / 폴백 `ollama(2순위)` / 전 단계 실패 `gemini(3순위)`
 - **예시 템플릿 완성**: `docs/_cred_key.example.json`에 따라읽기·그림 2·3순위 섹션 추가(LLM 9 + Azure 전체) — 기존엔 5개 섹션만 있어 2·3순위 참고가 안 됨. 각 섹션에 폴백 규칙 명시(없거나 'none'이면 같은 순위 공통 사용), 저장 시 자동 생성 안내 문구 추가
 - **시크릿 data/secrets 단일화**: `config.load_keys()`·gcal의 **루트 `secrets/` 폴백 제거** — `_cred_key.json`/`google_calendar.json`/`google_token.json`의 유일한 위치는 `data/secrets`. 예시 템플릿은 루트 secrets/ → `docs/`로 이동(루트 secrets/ 폴더 자체가 사라짐). 실측: 루트에 ollama 파일이 있어도 data/secrets(groq)만 사용. LLM 파일 섹션 규약 문서화: 1순위=번호 없는 키(`llm_read`), 2·3순위=`llm_read2/3`·`llm_picture2/3`(선택)
 - **docs**: Module6 §15.10 / Module11(테스트 버튼·엔진 출처 안내) / Module3 §9+§19 / Module4 / 프론트엔드-모듈화-기록 §6+§7(null DOM 가드 규칙)
@@ -29,6 +30,7 @@
 - `41dc425` fix(일기): 음성 삭제 버튼 추가 + 아이 일기 대표그림 저장 수정
 - `ca6b545` feat(설정): 시크릿 파일 없으면 저장 시 _cred_key.json 자동 생성
 - `6005fb4` docs(키): 예시 템플릿 완성 — 따라읽기·그림 2·3순위 섹션 추가(LLM 9 + Azure)
+- `a5fd178` fix(LLM): 실제로 사용된 용도별 엔진을 로그에 표기 — [translate] none OK 오인 해소
 - `02e578e` refactor(키): 시크릿 data/secrets 단일화 — 루트 secrets/ 폴백 제거
 - `7cfe129` fix(설정): get_settings 500 — db.query_one은 sqlite3 Row 반환(.get 없음)
 - `37bf4fb` docs(체인지로그): 2026-12-16 일괄 처리 3커밋 반영 — 총 106커밋, 12-16 핵심 요약
