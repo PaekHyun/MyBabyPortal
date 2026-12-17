@@ -15,7 +15,7 @@ import { viewSettings } from "./settings.js";
 
 const TABS = [
   ["home", "홈"], ["calendar", "캘린더"], ["kid", "아이 일기"], ["parents", "부모 일기"],
-  ["progress", "진도"], ["english", "영어"], ["board", "게시판"], ["notes", "노트"],
+  ["progress", "성장"], ["english", "영어"], ["board", "게시판"], ["notes", "노트"],
   ["search", "검색"], ["album", "앨범"], ["settings", "⚙️"],
 ];
 

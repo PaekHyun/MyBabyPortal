@@ -850,6 +850,33 @@ def _run_assess(abs_path: str, reference: str) -> dict:
     return out
 
 
+def _wav_duration_sec(path: str):
+    """WAV 길이(초) — 헤더만 읽음. 비WAV·손상·파일없음이면 None. 성장 탭 '영어 말하기' 자동 합산용."""
+    try:
+        import wave
+        with wave.open(path, "rb") as w:
+            fr = w.getframerate()
+            if not fr:
+                return None
+            return round(w.getnframes() / fr, 1)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def backfill_attempt_durations() -> int:
+    """duration_sec가 없는 시도 행을 WAV 헤더로 채움 — 파일 없음·손상은 NULL 유지(합산에서는 단순 제외)."""
+    rows = db.query("SELECT id, audio_path FROM english_attempts "
+                    "WHERE duration_sec IS NULL AND audio_path IS NOT NULL AND audio_path != ''")
+    n = 0
+    with db.tx() as c:
+        for r in rows:
+            d = _wav_duration_sec(str(config.FILES_DIR / r["audio_path"]))
+            if d is not None:
+                c.execute("UPDATE english_attempts SET duration_sec=? WHERE id=?", (d, r["id"]))
+                n += 1
+    return n
+
+
 @router.post("/assess")
 async def assess(file: UploadFile = File(...), reference_text: str = Form(""),
                  mode: str = Form("read"), page_id: int = Form(0),
@@ -860,6 +887,7 @@ async def assess(file: UploadFile = File(...), reference_text: str = Form(""),
         raise HTTPException(400, "녹음이 너무 짧아요 — 조금 더 길게 말해볼까?")
     meta = utils.save_upload("english-attempts", file.filename or "rec.wav", data, str(page_id or 0))
     abs_path = str(config.FILES_DIR / meta["rel_path"])
+    dur_sec = _wav_duration_sec(abs_path)
     reference = (reference_text or "").strip()
     res = await asyncio.to_thread(_run_assess, abs_path, reference)
     bad_words = [w["word"] for w in res.get("words", [])
@@ -876,9 +904,9 @@ async def assess(file: UploadFile = File(...), reference_text: str = Form(""),
     with db.tx() as c:
         cur = c.execute(
             "INSERT INTO english_attempts(profile_id, prompt_text, recognized_text, correction, score, created_at, "
-            "mode, page_id, audio_path, detail, reference_text, source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "mode, page_id, audio_path, detail, reference_text, source, duration_sec) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (profile_id, reference, res.get("recognized") or "", feedback, score_val, utils.now_iso(),
-             mode, page_id or None, meta["rel_path"], detail, reference, res.get("source") or "none"))
+             mode, page_id or None, meta["rel_path"], detail, reference, res.get("source") or "none", dur_sec))
         aid = cur.lastrowid
     return {"ok": True, "id": aid, "source": res.get("source") or "none", "score": score_val,
             "recognized": res.get("recognized") or "", "scores": scores, "words": res.get("words") or [],

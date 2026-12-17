@@ -30,6 +30,9 @@ export async function post(path, body) {
 export async function patch(path, body) {
   return api(path, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
 }
+export async function del(path) {
+  return api(path, { method: "DELETE" });
+}
 export async function upload(path, files, onProgress) {
   const fd = new FormData();
   for (const f of files) fd.append("files", f);

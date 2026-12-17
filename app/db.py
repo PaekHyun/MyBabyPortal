@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime
 
 from . import config
 
@@ -147,7 +148,7 @@ CREATE TABLE IF NOT EXISTS diary_parents_comments (
     created_at TEXT
 );
 
--- ── 모듈 5 수업 진도(미정 — 틀만) ─────────────────
+-- ── 모듈 5 성장(매일의 공부 누적) ─────────────────
 CREATE TABLE IF NOT EXISTS progress_subjects (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     name       TEXT,
@@ -379,6 +380,24 @@ def migrate() -> None:
         _add_column_if_missing(conn, "english_attempts", "detail", "TEXT")
         _add_column_if_missing(conn, "english_attempts", "reference_text", "TEXT")
         _add_column_if_missing(conn, "english_attempts", "source", "TEXT")
+        # 성장 탭(모듈 5) 재구축 — 과목 기준값·자동 과목·정렬, 로그 값, 녹음 시간
+        _add_column_if_missing(conn, "progress_subjects", "baseline", "REAL DEFAULT 0")
+        _add_column_if_missing(conn, "progress_subjects", "auto", "INTEGER DEFAULT 0")
+        _add_column_if_missing(conn, "progress_subjects", "sort", "INTEGER DEFAULT 0")
+        _add_column_if_missing(conn, "progress_logs", "value", "REAL")
+        _add_column_if_missing(conn, "english_attempts", "duration_sec", "REAL")
+        # 기본 과목 시드(비어 있을 때만) — 국어·수학·독서·영어 + 포털 영어 말하기(자동)
+        if conn.execute("SELECT COUNT(*) FROM progress_subjects").fetchone()[0] == 0:
+            _now = datetime.now().isoformat(timespec="seconds")
+            for _name, _kind, _base, _auto, _sort in (
+                ("국어", "minutes", 30, 0, 1),
+                ("수학", "minutes", 30, 0, 2),
+                ("독서", "books", 5, 0, 3),
+                ("영어", "minutes", 30, 0, 4),
+                ("영어 말하기", "minutes", 5, 1, 5),
+            ):
+                conn.execute("INSERT INTO progress_subjects(name, kind, baseline, auto, sort, created_at) "
+                             "VALUES (?,?,?,?,?,?)", (_name, _kind, _base, _auto, _sort, _now))
         row = conn.execute("SELECT version FROM schema_version").fetchone()
         if row is None:
             conn.execute("INSERT INTO schema_version(version) VALUES (?)", (SCHEMA_VERSION,))

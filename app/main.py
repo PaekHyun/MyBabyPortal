@@ -164,6 +164,17 @@ async def _heal_bad_crops_bg():
         except Exception:  # noqa: BLE001
             pass
 
+        def _dur():
+            try:
+                from .modules import english
+                nd = english.backfill_attempt_durations()
+                if nd:
+                    print(f"[english] 녹음 duration_sec 백필 {nd}행", flush=True)
+            except Exception:  # noqa: BLE001
+                pass
+
+        _dur()
+
     threading.Thread(target=_run, daemon=True).start()
 
 

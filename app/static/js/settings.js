@@ -1,10 +1,10 @@
 // ── 설정 ─────────────────────────────────────
-import { $, api, el, esc, lhOf, view } from "./core.js";
+import { $, api, post, del, el, esc, lhOf, view } from "./core.js";
 
 let _setTab = "general";
 const SET_MODULES = [
   ["general", "일반"], ["calendar", "캘린더"], ["kid", "아이 일기"], ["parents", "부모 일기"],
-  ["progress", "진도"], ["english", "영어"], ["board", "게시판"], ["notes", "노트"],
+  ["progress", "성장"], ["english", "영어"], ["board", "게시판"], ["notes", "노트"],
 ];
 // 이모지 모음 — 클릭하면 아래 입력창에 넣어요(입력창에서는 복사·붙여넣기도 가능)
 const EMOJI_PALETTE = ("👨 👩 🧑 👶 👦 👧 🧒 👪 🤱 👴 👵 🦸 🧚 🎀 🐶 🐱 🐰 🦊 🐻 🐼 🐨 🦁 🐷 🐮 🐸 🐵 " +
@@ -407,6 +407,71 @@ export async function viewSettings() {
     if (sp && !sp.disabled) sp.onchange = async () => {
       try { await _putSettings({ english_speaking_enabled: sp.checked }); $("#setMsg").textContent = "저장했습니다."; }
       catch (e) { $("#setMsg").textContent = "발음 API 키를 먼저 설정하세요."; }
+    };
+  } else if (_setTab === "progress") {
+    // 성장 탭 — 과목 관리: 추가·수정·기준값. 자동 과목(포털 녹음)은 이름·종류·삭제 고정, 기준값만 조정.
+    const subs = await api("/progress/subjects");
+    const KINDS = [["minutes", "분"], ["books", "권"], ["count", "개"]];
+    body.innerHTML = `<div class="card"><h3>성장 · 과목 관리</h3>
+      <div class="muted" style="margin-top:4px">기준값 = 과목별 하루 표준. 그래프는 '기준 대비 비율(입력값÷기준값)'의 합으로 그려져요 — 예: 독서(기준 5권) +1권 = 기준의 1/5, 국어(기준 30분) +10분 = 1/3.</div>
+      <div id="pgSubjList" style="margin-top:10px"></div>
+      <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
+      <h3 style="font-size:15px;margin:0">➕ 과목 추가</h3>
+      <div class="row" style="margin-top:6px">
+        <input id="pgNewName" style="width:140px" placeholder="과목 이름 (예: 과학)" />
+        <select id="pgNewKind" style="width:80px">${KINDS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
+        <input id="pgNewBase" type="number" min="0.1" step="any" style="width:90px" placeholder="기준값" title="하루 표준 (예: 30)" />
+        <button class="primary" id="pgNewAdd">추가</button>
+      </div>
+      <div class="muted" style="margin-top:4px;font-size:12px">🎙 자동 과목(영어 말하기)은 포털 녹음 시간이 매일 합산돼요 — 이름·종류·삭제는 고정, 기준값만 조정.</div>
+      <div id="pgMsg" class="muted" style="margin-top:8px"></div></div>`;
+    const reload = async () => { const r = await api("/progress/subjects"); subs.subjects = r.subjects; renderList(); };
+    const renderList = () => {
+      $("#pgSubjList").innerHTML = (subs.subjects || []).map((s) => `
+        <div class="row" style="margin-top:6px;align-items:center">
+          <input data-f="name" data-sid="${s.id}" value="${esc(s.name)}" style="width:130px" ${s.auto ? "disabled" : ""} />
+          <select data-f="kind" data-sid="${s.id}" style="width:70px" ${s.auto ? "disabled" : ""}>
+            ${KINDS.map(([v, l]) => `<option value="${v}" ${s.kind === v ? "selected" : ""}>${l}</option>`).join("")}
+          </select>
+          <span class="muted" style="white-space:nowrap">기준</span>
+          <input data-f="baseline" data-sid="${s.id}" type="number" min="0.1" step="any" value="${s.baseline}" style="width:80px" />
+          ${s.auto ? `<span class="tag" style="white-space:nowrap">🎙 자동</span>` : ""}
+          <button class="ghost" data-act="save" data-sid="${s.id}">저장</button>
+          ${s.auto ? "" : `<button class="ghost" data-act="del" data-sid="${s.id}" title="기록이 있으면 삭제할 수 없어요">🗑</button>`}
+        </div>`).join("") || `<div class="muted">과목이 없어요 — 아래에서 추가하세요.</div>`;
+      document.querySelectorAll("#pgSubjList [data-act='save']").forEach((b) => {
+        b.onclick = async () => {
+          const sid = b.dataset.sid;
+          const fld = (f) => document.querySelector(`#pgSubjList [data-f='${f}'][data-sid='${sid}']`);
+          const sub = (subs.subjects || []).find((x) => String(x.id) === sid) || {};
+          const payload = { baseline: fld("baseline").value };
+          if (!sub.auto) { payload.name = fld("name").value; payload.kind = fld("kind").value; }
+          try {
+            await api("/progress/subjects/" + sid, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+            $("#pgMsg").textContent = "저장했어요 ✓";
+            await reload();
+          } catch (e) { $("#pgMsg").textContent = "저장 실패: " + (e.message || e); }
+        };
+      });
+      document.querySelectorAll("#pgSubjList [data-act='del']").forEach((b) => {
+        b.onclick = async () => {
+          if (!confirm("이 과목을 삭제할까요? 기록이 있으면 삭제되지 않아요.")) return;
+          try {
+            await del("/progress/subjects/" + b.dataset.sid);
+            $("#pgMsg").textContent = "삭제했어요 ✓";
+            await reload();
+          } catch (e) { $("#pgMsg").textContent = (e.message || e); }
+        };
+      });
+    };
+    renderList();
+    $("#pgNewAdd").onclick = async () => {
+      try {
+        await post("/progress/subjects", { name: $("#pgNewName").value, kind: $("#pgNewKind").value, baseline: $("#pgNewBase").value });
+        $("#pgNewName").value = ""; $("#pgNewBase").value = "";
+        $("#pgMsg").textContent = "추가했어요 ✓";
+        await reload();
+      } catch (e) { $("#pgMsg").textContent = "추가 실패: " + (e.message || e); }
     };
   } else {
     body.innerHTML = `<div class="card"><div class="muted">준비 중입니다. 추후 수정 예정.</div></div>`;

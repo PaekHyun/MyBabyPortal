@@ -38,7 +38,7 @@ def search(q: str = "", modules: str = "", sort: str = "relevance", limit: int =
     # 모듈 4 부모 일기
     for r in db.query("SELECT * FROM diary_parents_entries WHERE deleted_at IS NULL"):
         add("diary-parents", r["id"], r["title"], (r["body"] or "") + " " + (r["author"] or ""), r["diary_date"])
-    # 모듈 5 진도
+    # 모듈 5 성장
     for r in db.query("SELECT * FROM progress_logs"):
         add("progress", r["id"], "", (r["note"] or ""), r["log_date"])
     # 모듈 6 영어 페이지
