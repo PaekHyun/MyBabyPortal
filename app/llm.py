@@ -42,7 +42,7 @@ def _stage_cfg(n: int, scope: str = "common") -> dict:
     from . import config
     f = config.load_keys()
     s = "" if n == 1 else str(n)
-    if scope in ("read", "picture"):
+    if scope in ("read", "picture", "eval"):
         sec = f.get(f"llm_{scope}{s}") or {}
         dbeng = _get(f"llm_{scope}_engine{s}")
         eng = (dbeng if dbeng and dbeng.lower() != "none" else "") or sec.get("engine") or ""
@@ -89,7 +89,7 @@ _last_call = {"engine": "", "stage": 0, "base": ""}
 
 
 def llm_stages(scope: str = "common") -> list[dict]:
-    """용도별(read/picture/common) 사용 가능한 단계를 1→2→3 순서로 반환(폴백 체인)."""
+    """용도별(read/picture/eval/common) 사용 가능한 단계를 1→2→3 순서로 반환(폴백 체인)."""
     out = []
     for n in (1, 2, 3):
         c = _stage_cfg(n, scope)

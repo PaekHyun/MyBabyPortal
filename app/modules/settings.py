@@ -335,7 +335,7 @@ def get_settings():
             "llm_base_url2": llm._stage_cfg(2)["base_url"], "llm_model2": llm._stage_cfg(2)["model"],
             "llm_engine3": llm._stage_cfg(3)["engine"], "llm_key_set3": bool(llm._stage_cfg(3)["api_key"]),
             "llm_base_url3": llm._stage_cfg(3)["base_url"], "llm_model3": llm._stage_cfg(3)["model"],
-            **_llm_scope_view("read"), **_llm_scope_view("picture"),
+            **_llm_scope_view("read"), **_llm_scope_view("picture"), **_llm_scope_view("eval"),
             "llm_available": llm.is_available(),
             "ocr_paddle": _has("paddleocr"),
             "pic_level_count": pic_level_count(),
@@ -368,6 +368,7 @@ def _ensure_cred_key_file() -> bool:
         out["llm" + sfx] = _sec("english_llm_engine" + sfx, "llm_api_key" + sfx, "llm_base_url" + sfx, "llm_model" + sfx)
         out["llm_read" + sfx] = _sec("llm_read_engine" + sfx, "llm_read_api_key" + sfx, "llm_read_base_url" + sfx, "llm_read_model" + sfx)
         out["llm_picture" + sfx] = _sec("llm_picture_engine" + sfx, "llm_picture_api_key" + sfx, "llm_picture_base_url" + sfx, "llm_picture_model" + sfx)
+        out["llm_eval" + sfx] = _sec("llm_eval_engine" + sfx, "llm_eval_api_key" + sfx, "llm_eval_base_url" + sfx, "llm_eval_model" + sfx)
     out["azure_speech"] = {"key": _get("azure_speech_key") or "",
                            "region": _get("azure_speech_region") or "koreacentral"}
     try:
@@ -481,7 +482,7 @@ def update_settings(payload: dict):
         except Exception:  # noqa: BLE001
             raise HTTPException(400, "TTS 속도가 올바르지 않습니다")
     # 영어 — LLM(사전·번역) 엔진·키 (공통 1·2·3 + 용도별 read/picture \u00d7 1·2·3)
-    for scope in ("", "_read", "_picture"):
+    for scope in ("", "_read", "_picture", "_eval"):
       for sfx in ("", "2", "3"):
         ek = ("llm" + scope + "_engine" + sfx) if scope else ("english_llm_engine" + sfx)
         if scope:
@@ -647,8 +648,8 @@ def test_llm(payload: dict):
         rank = int(payload.get("rank") or 1)
     except Exception:  # noqa: BLE001
         raise HTTPException(400, "순위는 1~3이어야 합니다")
-    if scope not in ("common", "read", "picture") or rank not in (1, 2, 3):
-        raise HTTPException(400, "scope(common/read/picture)·순위(1~3)가 올바르지 않습니다")
+    if scope not in ("common", "read", "picture", "eval") or rank not in (1, 2, 3):
+        raise HTTPException(400, "scope(common/read/picture/eval)·순위(1~3)가 올바르지 않습니다")
     raw_ov = payload.get("overrides")
     ov: dict = raw_ov if isinstance(raw_ov, dict) else {}
     form_eng = str(ov.get("engine") or "").strip().lower()

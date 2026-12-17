@@ -166,6 +166,11 @@ CREATE TABLE IF NOT EXISTS progress_logs (
     source     TEXT DEFAULT 'manual',
     created_at TEXT
 );
+CREATE TABLE IF NOT EXISTS progress_evaluations (
+    log_date   TEXT PRIMARY KEY,
+    text       TEXT,
+    created_at TEXT
+);
 
 -- ── 모듈 6 영어 수업 도구 ────────────────────────
 CREATE TABLE IF NOT EXISTS english_series (
