@@ -13,9 +13,14 @@ export async function viewAlbum() {
       </div>
       <div class="muted">아이 일기 · 부모 일기 · 가족 게시판을 지정 기간으로 묶어 PDF로 만듭니다.</div>
     </div>
-    <div class="card"><h3>내보내기 이력</h3><ul>${d.exports.map((x) => `<li>${esc(x.date_from)} ~ ${esc(x.date_to)} <span class="tag">${x.bytes || 0}bytes</span> <a href="${API}/album/export/${x.id}/download">다운로드</a></li>`).join("") || "<li class='muted'>없음</li>"}</ul></div>`;
+    <div class="card"><h3>내보내기 이력</h3><ul>${d.exports.map((x) => `<li>${esc(x.date_from)} ~ ${esc(x.date_to)} <span class="tag">${x.bytes || 0}bytes</span> <a href="${API}/album/export/${x.id}/download">다운로드</a> <button class="ghost" data-aldel="${x.id}" title="이력 삭제(PDF 파일도 함께 삭제)" style="color:var(--warn)">✕</button></li>`).join("") || "<li class='muted'>없음</li>"}</ul></div>`;
   $("#alGo").onclick = async () => {
     await post("/album/export", { date_from: $("#alFrom").value || "1900-01-01", date_to: $("#alTo").value || "2999-12-31" });
     viewAlbum();
   };
+  v.querySelectorAll("[data-aldel]").forEach((b) => b.onclick = async () => {
+    if (!confirm("이 내보내기 이력을 삭제할까요? PDF 파일도 함께 삭제돼요.")) return;
+    await api(`/album/export/${b.dataset.aldel}`, { method: "DELETE" });
+    viewAlbum();
+  });
 }

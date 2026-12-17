@@ -197,7 +197,14 @@
 
 ---
 
-## 14. 참고
+## 14. 내보내기 이력 삭제 + 파일명 형식 (2026-12-17)
+
+- **이력 삭제**: `DELETE /album/export/{eid}` — PDF 파일 + `album_exports` 행 함께 삭제. UI: 이력 항목마다 ✕ (확인창: "이 내보내기 이력을 삭제할까요? PDF 파일도 함께 삭제돼요.").
+- **파일명**: `exports/album_<시작>_<끝>.pdf` → **`exports/연간앨범 내보내기 <YYYYMMDD-HHMMSS>-<시작>-<끝>_Album.pdf`** (생성시간-시작날짜-끝날짜). 기존 내보내기는 rel_path 저장분이라 그대로 동작.
+- **다운로드명**: 고정 `filename="album.pdf"` → rel_path basename. 한글 파일명은 헤더 latin-1 한계로 500 → `utils.file_response`가 RFC 5987(`filename*=UTF-8''` percent-encoding + ASCII fallback)으로 처리.
+- 검증: export 200(신규 형식 파일) / download 200(filename* 디코딩 = 한글 원본, 바이트 disk 일치) / delete 200(행+파일, 재시도 404) / UI ✕ → 이력 "없음" + exports 디렉터리 빔.
+
+## 15. 참고
 - roadmap: [roadmap.md](roadmap.md) §2.10 · §3 · §4(P12) · §5.1(#11) · §7
 - 대상 모듈: [Module3-아이일기장.md](Module3-아이일기장.md) · [Module4-엄마아빠일기장.md](Module4-엄마아빠일기장.md) · [Module7-가족게시판.md](Module7-가족게시판.md)
 - 진입점: [Module1-통합홈화면.md](Module1-통합홈화면.md)

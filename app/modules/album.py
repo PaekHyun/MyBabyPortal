@@ -135,7 +135,8 @@ def export(payload: dict):
     cv.save()
     pdf = buf.getvalue()
 
-    rel = f"exports/album_{date_from}_{date_to}.pdf"
+    ts = utils.now_iso()[:19].replace("-", "").replace(":", "").replace("T", "-")
+    rel = f"exports/연간앨범 내보내기 {ts}-{date_from}-{date_to}_Album.pdf"
     fp = config.FILES_DIR / rel
     fp.parent.mkdir(parents=True, exist_ok=True)
     fp.write_bytes(pdf)
@@ -153,9 +154,21 @@ def download(eid: int):
     if not row:
         raise HTTPException(404, "export not found")
     try:
-        return utils.file_response(row["rel_path"], "application/pdf", filename="album.pdf")
+        return utils.file_response(row["rel_path"], "application/pdf", filename=os.path.basename(row["rel_path"]))
     except FileNotFoundError:
         raise HTTPException(404, "file missing")
+
+
+@router.delete("/export/{eid}")
+def delete_export(eid: int):
+    """내보내기 이력 삭제 — PDF 파일 + 행 함께 삭제."""
+    row = db.query_one("SELECT rel_path FROM album_exports WHERE id = ?", (eid,))
+    if not row:
+        raise HTTPException(404, "export not found")
+    utils.delete_file(row["rel_path"])
+    with db.tx() as c:
+        c.execute("DELETE FROM album_exports WHERE id = ?", (eid,))
+    return {"ok": True, "deleted": eid}
 
 
 @router.get("/exports")

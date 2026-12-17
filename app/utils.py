@@ -245,5 +245,12 @@ def file_response(rel: str, mime: str | None = None, filename: str | None = None
     data = fp.read_bytes()
     headers = {"Content-Length": str(len(data))}
     if filename:
-        headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+        try:
+            filename.encode("ascii")
+            headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+        except UnicodeEncodeError:
+            # RFC 5987: 비아스키(한글) 파일명은 filename*(UTF-8 percent-encoding) + ASCII fallback
+            from urllib.parse import quote
+            fallback = filename.encode("ascii", "ignore").decode().strip(' "_') or "download"
+            headers["Content-Disposition"] = f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename)}"
     return Response(content=data, media_type=mime or guess_mime(fp.name), headers=headers)
