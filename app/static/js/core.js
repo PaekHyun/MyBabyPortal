@@ -6,7 +6,9 @@ export const el = (html) => { const t = document.createElement("template"); t.in
 export const esc = (s) => (s ?? "").toString().replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // 개행 보존(esc 후 줄바꿈만 <br> 로). 사용자 입력 표시용.
 export const nl2br = (s) => esc(s).replace(/\r?\n/g, "<br>");
-export const today = () => new Date().toISOString().slice(0, 10);
+// 로컬 날짜(YYYY-MM-DD) — toISOString()은 UTC라 KST 새벽 0~9시에 '어제'가 보이는 버그가 있었다(2026-12-18 수정).
+// 서버(utils.now_iso)는 머신 로컬 시각을 쓰므로 로컬 날짜와 일치해야 캘린더·일기의 '오늘'이 홈과 맞게 나온다.
+export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 export const pad2 = (n) => String(n).padStart(2, "0");
 // ISO8601(2026-12-09T21:00:00+09:00)을 보기 좋게: '2026-12-09 21:00'
 export const fmtWhen = (s) => {
