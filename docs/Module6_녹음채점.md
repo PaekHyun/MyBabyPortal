@@ -249,3 +249,10 @@ pip install azure-cognitiveservices-speech     # 선택 — 미설치면 폴백 
 - 커밋: `9fd2309`(기능) — `app/pa.py`(신규)·`app/modules/english.py`·`app/db.py`·`app/modules/settings.py`·`app/static/js/english.js`·`app/static/js/recorder.js`·`app/static/index.html`(v=100)·`requirements.txt`·`docs/Module6-영어수업도구.md`
 - 설정 연동: [Module11-설정.md](Module11-설정.md)(발음평가 엔진·Azure 키·🧪 키 테스트) — `GET /settings`의 `speaking_available`/`speaking_ready`
 - 일기 녹음(별도): `recordDialog()`(recorder.js 공용 모달) — 이번 변경과 무관하게 유지
+
+## 12. 모바일 레이아웃 — 이력 행 적층 (2026-12-17)
+
+- ≤600px(모바일)에서 **지난 시도 이력 행이 세로 적층**: 날짜+태그+점수 / 인식 텍스트(줄바꿈) / 버튼(▶ ■ 📊 ✕) / 💬 피드백. 데스크톱(>600px)은 기존 flex 행 그대로(행 내 ellipsis, 피드백 left 100px 정렬).
+- 구현: 이력 행 인라인 스타일 → `.att-row`/`.att-date`/`.att-score`/`.att-text`/`.att-fb`/`.att-det` 클래스(`index.html` 베이스 + ≤600 오버라이드). 인식 텍스트의 `min-width:auto`(min-content)가 그리드 컬럼을 신장시켜 따라읽기(긴 텍스트)에서 가로 넘침 → `min-width:0` + `.en-study`를 `minmax(0,1fr)`로.
+- 📊 상세 패널(결과 카드와 공용 `paBars`/`paWordChips`)은 390px에서 막대·칩 래핑으로 넘침 없음(실측 right ≤ viewport).
+- 검증: 390px scan n=0·pageScroll false, 데스크톱 1280px 회귀 zero(flex 행·nowrap·100px·2컬럼). `main.js?v=114`

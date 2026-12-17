@@ -370,7 +370,7 @@ function hasDet(a) {
 function detPanel(a) {
   const d = a.detail || {};
   const dims = Object.values(d.scores || {}).some((v) => v != null);
-  return `<div data-detbox="${a.id}" style="display:none;margin:4px 0 2px 100px;padding:6px 10px;background:#fbf7ee;border-radius:8px">
+  return `<div data-detbox="${a.id}" class="att-det" style="display:none;padding:6px 10px;background:#fbf7ee;border-radius:8px">
     ${a.reference_text ? `<div class="muted" style="font-size:12px">🎯 기준 문장: ${esc(a.reference_text)}</div>` : ""}
     ${dims ? paBars(d.scores || {}) : ""}
     ${paWordChips(d.words || [])}
@@ -388,16 +388,16 @@ async function loadHistory(p) {
   if (!rows.length) { box.innerHTML = ""; return; }
   box.innerHTML = `<div class="card"><h3>📜 지난 시도 (${rows.length})</h3>` +
     rows.map((a) => `<div style="padding:4px 0">
-      <div class="row" style="align-items:center;gap:8px">
-        <span class="muted" style="font-size:12px;width:92px">${esc((a.created_at || "").slice(5, 16).replace("T", " "))}</span>
+      <div class="row att-row">
+        <span class="muted att-date">${esc((a.created_at || "").slice(5, 16).replace("T", " "))}</span>
         <span class="tag" style="font-size:12px">${a.mode === "picture" ? "🖼" : "📖"} ${a.source === "azure" ? "Azure" : "참조"}</span>
-        <b style="width:44px;font-size:13px">${a.score != null ? a.score + "점" : "-"}</b>
-        <span class="muted" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px" title="${esc(a.recognized_text || "")}">${esc(a.recognized_text || "(인식 없음)")}</span>
+        <b class="att-score">${a.score != null ? a.score + "점" : "-"}</b>
+        <span class="muted att-text" title="${esc(a.recognized_text || "")}">${esc(a.recognized_text || "(인식 없음)")}</span>
         ${a.has_audio ? `<button class="ghost" data-play="${a.id}" title="재생">▶</button><button class="ghost" data-stop title="정지">■</button>` : ""}
         ${hasDet(a) ? `<button class="ghost" data-det="${a.id}" title="Azure 상세 결과(차원 점수·단어별)">📊</button>` : ""}
         <button class="ghost" data-del="${a.id}" title="삭제">✕</button>
       </div>
-      ${a.correction ? `<div data-fb title="클릭하면 전체 보기/접기" style="font-size:${_cfg.en_fb_font_size || 18}px;line-height:${lhOf(_cfg.en_fb_line_height)};color:#8a7a66;margin:2px 0 0 100px;cursor:pointer;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">💬 ${esc(a.correction)}</div>` : ""}
+      ${a.correction ? `<div data-fb class="att-fb" title="클릭하면 전체 보기/접기" style="font-size:${_cfg.en_fb_font_size || 18}px;line-height:${lhOf(_cfg.en_fb_line_height)}">💬 ${esc(a.correction)}</div>` : ""}
       ${hasDet(a) ? detPanel(a) : ""}
     </div>`).join("") + `</div>`;
   box.querySelectorAll("[data-play]").forEach((b) => b.onclick = () => playAttempt(b.dataset.play));
