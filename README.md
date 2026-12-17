@@ -87,7 +87,26 @@ python serve.py https     # 0.0.0.0 바인딩 + 자체 서명 인증서 자동 �
 - 인증서는 `data/certs/`에 자동 생성되며 git에 올라가지 않습니다.
 - **"안전하지 않음" 경고 없애기**: 기기별 인증서 신뢰 등록은 [SETUP.md §4.2](SETUP.md) 참고. 폰에서는 `https://<LAN-IP>:8788/api/v1/tls/cert` 로 인증서를 바로 내려받을 수 있습니다.
 
-## 7. 변경 이력 (요약)
+## 7. 데이터 보기 — DB 뷰어 (`scripts/db_view.py`)
+
+`data/portal.db`는 SQLite(바이너리 B-tree)라 텍스트 에디터로 열리지 않는다. 스크립트가 보는 형태로 바꿔준다.
+
+```bash
+# HTML 뷰어 생성 (기본 DB: data/portal.db)
+python scripts/db_view.py --db data/portal.db --out data/db_view.html
+
+# 테이블별 CSV도 함께 (UTF-8 BOM — Excel에서 한글 안전)
+python scripts/db_view.py --db data/portal.db --out data/db_view.html --csv data/csv
+
+# 특정 테이블만 / 행 한도 없이 전체 (기본 5000행/테이블)
+python scripts/db_view.py --db data/portal.db --out data/db_view.html --table diary_kid_entries,settings --limit 0
+```
+
+- **HTML**: 더블클릭으로 브라우저에서 열림 — 목차 칩(테이블·행 수) · 테이블별 검색 · 컬럼 클릭 정렬 · NULL/BLOB 표시. 완결된 단일 파일(서버·설치 불필요).
+- **읽기 전용**(`mode=ro`) — DB를 절대 수정하지 않는다.
+- `data/`는 git 제외라 생성물이 실수로 커밋되지 않는다. ⚠️ HTML에 전 데이터가 평문으로 들어가므로 **외부 업로드·공유 금지**(로컬 확인용).
+
+## 8. 변경 이력 (요약)
 - 캘린더 월 그리드 · 날짜 클릭 패널 · 일정 등록/수정/삭제(5분 단위, 종료=시작+1시간) · 첨부
 - 구글 캘린더 연동(OAuth + **양방향**): 포털→구글 **즉시**, 구글→포털 **주기(sync_minutes)** + 수동 🔄(일기 포함)
 - 여러 캘린더(main 목록) 통합 표시 · 캘린더별 색/범례 필터 · 이름 자동 · **기간 일정** 각 날짜 표시
@@ -105,7 +124,7 @@ python serve.py https     # 0.0.0.0 바인딩 + 자체 서명 인증서 자동 �
 - **업로드 안정화**: 따라읽기 업로드 처리 **서버 안 멈춤**(별도 스레드) · 콘솔 단계 로그(`[proc]`/`[ocr]`/`[tts]` — 마지막 줄이 멈춘 단계) · **단계별 ~60초 타임아웃**(LLM 번역 25→60초, TTS 60초→브라우저 폴백, OCR 무제한) · 진행 경과 시간 표시
 - **영어 학습 녹음·채점**: 제자리 녹음 3버튼 + **Azure 발음평가·LLM 채점 하이브리드**(선택 SDK `azure-cognitiveservices-speech` — 미설치 시 Groq Whisper STT 참조점수 폴백) + 시도 이력(▶재생/■정지/✕삭제 · 피드백 글자·줄간격 옵션) + 게이미 점수(90+ 20pt/70+ 10pt/참여 5pt) — 상세 `docs/Module6_녹음채점.md`
 
-## 8. 문서
+## 9. 문서
 - 설치·실행·LAN·HTTPS·방화벽: **[SETUP.md](SETUP.md)**
 - 구글 캘린더 연동: **[docs/GoogleCalendar-Setup.md](docs/GoogleCalendar-Setup.md)**
 - 모듈별 설계·**구현 현황**: `docs/Module1~10*.md`, `docs/Module11-설정.md`, `docs/roadmap.md`
