@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 
 from fastapi import APIRouter, HTTPException
@@ -272,6 +273,18 @@ def parent_emoji_dad() -> str:
     return (_get("parent_emoji_dad") or "").strip() or "👨"
 
 
+def parent_color_mom() -> str:
+    """엄마 작성 부모 일기 캘린더 칩 구분 색(#rrggbb) — 기본 #e88f6a(캘린더 팔레트 1번색)."""
+    v = (_get("parent_color_mom") or "").strip().lower()
+    return v if re.fullmatch(r"#[0-9a-f]{6}", v) else "#e88f6a"
+
+
+def parent_color_dad() -> str:
+    """아빠 작성 부모 일기 캘린더 칩 구분 색(#rrggbb) — 기본 #7aa8e8(캘린더 팔레트 2번색)."""
+    v = (_get("parent_color_dad") or "").strip().lower()
+    return v if re.fullmatch(r"#[0-9a-f]{6}", v) else "#7aa8e8"
+
+
 def _llm_scope_view(scope: str) -> dict:
     """용도별(read/picture) 1·2·3순위 LLM 표시용 (GET /settings)."""
     from .. import llm
@@ -303,6 +316,8 @@ def get_settings():
             "kid_name": kid_name(),
             "parent_emoji_mom": parent_emoji_mom(),
             "parent_emoji_dad": parent_emoji_dad(),
+            "parent_color_mom": parent_color_mom(),
+            "parent_color_dad": parent_color_dad(),
             "english_pron_engine": english_pron_engine(),
             "azure_speech_region": azure_region(),
             "azure_key_set": bool(_azure_key()),
@@ -439,6 +454,20 @@ def update_settings(payload: dict):
         em = str(payload["parent_emoji_dad"] or "").strip()[:8] or "👨"
         _set("parent_emoji_dad", em)
         changed["parent_emoji_dad"] = em
+
+    if "parent_color_mom" in payload:
+        c = str(payload["parent_color_mom"] or "").strip().lower()
+        if not re.fullmatch(r"#[0-9a-f]{6}", c):
+            raise HTTPException(400, "부모 일기 색은 #rrggbb 형식이어야 해요")
+        _set("parent_color_mom", c)
+        changed["parent_color_mom"] = c
+
+    if "parent_color_dad" in payload:
+        c = str(payload["parent_color_dad"] or "").strip().lower()
+        if not re.fullmatch(r"#[0-9a-f]{6}", c):
+            raise HTTPException(400, "부모 일기 색은 #rrggbb 형식이어야 해요")
+        _set("parent_color_dad", c)
+        changed["parent_color_dad"] = c
     # 영어 — LLM(사전·번역) 엔진·키
     if "en_tts_voice" in payload:
         v = str(payload["en_tts_voice"] or "female").lower()

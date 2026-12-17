@@ -23,6 +23,8 @@ function kidPhotoGroups(media, coverId) {
 let KIDCAL = { y: new Date().getFullYear(), m: new Date().getMonth() };
 export async function viewKid() {
   await api("/settings").then((s) => Object.assign(_cfg, s)).catch(() => {});   // 최근 저장된 옵션 반영
+  // 모바일(≤600): 달력 칩은 이모지만(제목 미표시), 칩 클릭은 수정창 대신 날짜 선택만 — 수정창은 미리보기 제목에서.
+  const narrow = matchMedia("(max-width:600px)").matches;
   const v = view();
   const y = KIDCAL.y, m = KIDCAL.m, sel = KIDCAL.sel || today();
   const from = `${y}-${pad2(m + 1)}-01`, to = `${y}-${pad2(m + 1)}-${pad2(new Date(y, m + 1, 0).getDate())}`;
@@ -32,7 +34,15 @@ export async function viewKid() {
   for (const e of entries) (byDate[e.diary_date] = byDate[e.diary_date] || []).push(e);
   const cells = buildCells(y, m, sel, (ds) => {
     const list = byDate[ds] || [];
-    const kids = list.slice(0, 2).map((e) => `<div class="ev" data-open="${e.id}" title="${esc(e.title || "")}">🖍 ${esc(e.title || "일기")}${(e.media || []).some((x) => x.role === "voice") ? " 🎙" : ""}${(e.media || []).some((x) => x.role === "video") ? " 🎬" : ""}</div>`).join("");
+    const kids = list.slice(0, 2).map((e) => {
+      const ms = e.media || [];
+      const hasPhoto = ms.some((x) => x.role !== "voice" && x.role !== "video");
+      const hasVoice = ms.some((x) => x.role === "voice");
+      const hasVideo = ms.some((x) => x.role === "video");
+      return narrow
+        ? `<div class="ev" title="${esc(e.title || "")}">${_cfg.kid_calendar_emoji || "🖍"}${hasPhoto ? "📷" : ""}${hasVoice ? "🎙" : ""}${hasVideo ? "🎬" : ""}</div>`
+        : `<div class="ev" data-open="${e.id}" title="${esc(e.title || "")}">🖍 ${esc(e.title || "일기")}${hasVoice ? " 🎙" : ""}${hasVideo ? " 🎬" : ""}</div>`;
+    }).join("");
     return kids + (list.length > 2 ? `<div class="tag">+${list.length - 2}</div>` : "");
   });
   const dayList = byDate[sel] || [];
@@ -43,9 +53,14 @@ export async function viewKid() {
     const imgHtml = cover
       ? `<div class="kid-img"><img class="thumb" data-src="${API}/diary-kid/media/${cover.disp.id}" src="${API}/diary-kid/media/${cover.disp.id}"></div>`
       : `<span class="muted">사진 없음</span>`;
+    // 모바일 미리보기: 음성·영상 인라인 재생(데스크톱은 태그만 유지 — 재생은 수정창에 있음)
+    const players = narrow ? [
+      ...(e.media || []).filter((x) => x.role === "voice").map((x) => `<audio controls preload="metadata" src="${API}/diary-kid/media/${x.id}" style="width:100%;margin-top:6px"></audio>`),
+      ...(e.media || []).filter((x) => x.role === "video").map((x) => `<video controls preload="metadata" src="${API}/diary-kid/media/${x.id}" style="max-width:100%;border-radius:10px;margin-top:6px"></video>`),
+    ].join("") : "";
     return `<li data-open="${e.id}" style="cursor:pointer"><div class="kid-cover"><b>${esc(e.title || "그림일기")}</b></div>
       <div class="kid-imgs">${imgHtml}</div>
-      <span class="tag">${(e.media || []).some((x) => x.role === "voice") ? "🎙 음성 " : ""}${(e.media || []).some((x) => x.role === "video") ? "🎬 영상" : ""}</span></li>`;
+      <span class="tag">${(e.media || []).some((x) => x.role === "voice") ? "🎙 음성 " : ""}${(e.media || []).some((x) => x.role === "video") ? "🎬 영상" : ""}</span>${players}</li>`;
   }).join("") || `<li class="muted">이 날의 일기 없음</li>`;
   v.innerHTML = `
     ${calBar("kid", y, m)}
@@ -68,6 +83,7 @@ export async function viewKid() {
   // 제목/칩 클릭 → 일기 내용 열기; 이미지 클릭 → 확대(라이트박스)
   v.querySelectorAll("[data-open]").forEach((b) => b.onclick = (ev) => {
     ev.stopPropagation();
+    if (ev.target.closest("audio,video")) return;   // 재생기 클릭은 수정창 열지 않음
     const im = ev.target.closest(".kid-img");
     if (im) { lightbox(im.querySelector("img").dataset.src); return; }
     openKid(b.dataset.open);

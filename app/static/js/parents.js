@@ -15,21 +15,38 @@ export async function viewParents() {
   await loadCfg();
   const byDate = {};
   for (const e of d.entries) (byDate[e.diary_date] = byDate[e.diary_date] || []).push(e);
+  // 모바일(≤600): 칩 클릭이 수정창을 열지 않음(날짜 선택만) — 수정창은 미리보기 제목에서. 색은 작성자별 구분(설정→부모 일기).
+  const narrow = matchMedia("(max-width:600px)").matches;
+  const colOf = (a) => {
+    const c = a === "엄마" ? (_cfg.parent_color_mom || "") : a === "아빠" ? (_cfg.parent_color_dad || "") : "";
+    if (/^#[0-9a-f]{6}$/i.test(c)) return c;
+    return a === "엄마" ? "#e88f6a" : a === "아빠" ? "#7aa8e8" : "#8899aa";
+  };
   const cells = buildCells(y, m, sel, (ds) => {
     const list = byDate[ds] || [];
-    return list.slice(0, 2).map((e) => `<div class="ev" data-open="${e.id}" title="${esc(e.title || "")}">${esc(e.mood || "")} ${esc(e.author)}·${esc(e.title || "일기")}</div>`).join("") + (list.length > 2 ? `<div class="tag">+${list.length - 2}</div>` : "");
+    return list.slice(0, 2).map((e) => {
+      const col = colOf(e.author);
+      const open = narrow ? "" : ` data-open="${e.id}"`;
+      return `<div class="ev"${open} title="${esc(e.title || "")}" style="border-left-color:${col};background:${col}1f">${esc(e.mood || "")} ${esc(e.author)}·${esc(e.title || "일기")}</div>`;
+    }).join("") + (list.length > 2 ? `<div class="tag">+${list.length - 2}</div>` : "");
   });
   const dayList = byDate[sel] || [];
   const sp = sel.split("-");
   const rows = dayList.map((e) => {
     const cover = (e.media || []).find((m) => m.id === e.cover_media_id && m.kind === "photo") || (e.media || []).find((m) => m.kind === "photo");
+    // 모바일 미리보기: 음성·영상 인라인 재생(데스크톱은 태그만 유지 — 재생은 수정창에 있음)
+    const players = narrow ? [
+      ...(e.media || []).filter((m) => m.kind === "voice").map((x) => `<audio controls preload="metadata" src="${API}/diary-parents/media/${x.id}" style="width:100%;margin-top:6px"></audio>`),
+      ...(e.media || []).filter((m) => m.kind === "video").map((x) => `<video controls preload="metadata" src="${API}/diary-parents/media/${x.id}" style="max-width:100%;border-radius:10px;margin-top:6px"></video>`),
+    ].join("") : "";
     return `<li data-open="${e.id}" style="cursor:pointer">
       <span class="pill">${esc(e.author)}</span> ${esc(e.mood || "")} <b>${esc(e.title || "")}</b>
       ${cover ? `<div class="kid-cover"><img class="thumb" data-src="${API}/diary-parents/media/${cover.id}" src="${API}/diary-parents/media/${cover.id}" style="max-height:160px"></div>` : ""}
-      <div class="muted pa-text" style="line-height:${lhOf(_cfg.pa_line_height)}">${nl2br(e.body || "")}</div></li>`;
+      <div class="muted pa-text" style="line-height:${lhOf(_cfg.pa_line_height)}">${nl2br(e.body || "")}</div>${players}</li>`;
   }).join("") || `<li class="muted">이 날의 일기 없음</li>`;
   v.innerHTML = `
     ${calBar("pa", y, m)}
+    <div class="cal-legend"><span class="chip on" style="color:${colOf("엄마")};background:${colOf("엄마")}1f;border-color:${colOf("엄마")}"><span class="cal-dot" style="background:${colOf("엄마")}"></span>엄마</span><span class="chip on" style="color:${colOf("아빠")};background:${colOf("아빠")}1f;border-color:${colOf("아빠")}"><span class="cal-dot" style="background:${colOf("아빠")}"></span>아빠</span></div>
     <div class="cal-side">
       <div><div class="cal-week">${weekHeader()}</div><div class="cal-grid">${cells}</div></div>
       <div class="card">
@@ -48,6 +65,7 @@ export async function viewParents() {
   v.querySelector("#paAdd").onclick = () => openParentDialog(sel);
   v.querySelectorAll("[data-open]").forEach((b) => b.onclick = (ev) => {
     ev.stopPropagation();
+    if (ev.target.closest("audio,video")) return;   // 재생기 클릭은 수정창 열지 않음
     const im = ev.target.closest(".thumb");
     if (im) { lightbox(im.dataset.src); return; }
     openParentDialog(sel, b.dataset.open);

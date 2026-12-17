@@ -142,6 +142,11 @@ export async function viewSettings() {
       <div class="row" style="margin-top:10px"><span class="muted" style="width:130px">아빠 구글 이모지</span>
         <input id="setPaEmojiDad" style="width:90px" value="${esc(st.parent_emoji_dad || "👨")}" maxlength="8" /></div>
       ${emojiPickerHtml("setPaEmojiDad")}
+      <div class="row" style="margin-top:12px"><span class="muted" style="width:130px">엄마 캘린더 색</span>
+        <input type="color" id="setPaColorMom" style="width:64px;height:34px;padding:2px" value="${esc(st.parent_color_mom || "#e88f6a")}" /></div>
+      <div class="row" style="margin-top:8px"><span class="muted" style="width:130px">아빠 캘린더 색</span>
+        <input type="color" id="setPaColorDad" style="width:64px;height:34px;padding:2px" value="${esc(st.parent_color_dad || "#7aa8e8")}" /></div>
+      <div class="muted" style="margin-top:6px">부모 일기 달력에서 작성자(엄마·아빠)별로 일기를 구분하는 색입니다 — 모바일·PC 모두 적용돼요.</div>
       <div class="muted" style="margin-top:8px">부모 일기가 구글 캘린더 종일 일정으로 등록될 때 제목 앞에 붙는 이모지입니다 — 엄마 작성 일기는 엄마 이모지, 아빠 작성 일기는 아빠 이모지(그 외 작성자 📔). 아래 이모지를 클릭하면 입력창에 넣어요.</div>
       <div class="row" style="margin-top:12px"><button class="primary" id="setSave">💾 설정 저장</button></div>
       <div id="setMsg" class="muted" style="margin-top:8px"></div></div>`;
@@ -149,7 +154,9 @@ export async function viewSettings() {
     $("#setSave").onclick = async () => {
       await _putSettings({ pa_line_height: parseFloat($("#setPaLh").value),
         parent_emoji_mom: $("#setPaEmojiMom").value.trim() || "👩",
-        parent_emoji_dad: $("#setPaEmojiDad").value.trim() || "👨" });
+        parent_emoji_dad: $("#setPaEmojiDad").value.trim() || "👨",
+        parent_color_mom: $("#setPaColorMom").value,
+        parent_color_dad: $("#setPaColorDad").value });
       $("#setMsg").textContent = "저장했습니다.";
     };
   } else if (_setTab === "english") {
