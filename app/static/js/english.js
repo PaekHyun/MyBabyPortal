@@ -387,7 +387,7 @@ async function loadHistory(p) {
   catch (e) { box.innerHTML = ""; return; }
   if (!rows.length) { box.innerHTML = ""; return; }
   box.innerHTML = `<div class="card"><h3>📜 지난 시도 (${rows.length})</h3>` +
-    rows.map((a) => `<div style="padding:4px 0">
+    rows.map((a) => `<div style="padding:4px 0;--fb-fs:${_cfg.en_fb_font_size || 18}px">
       <div class="row att-row">
         <span class="muted att-date">${esc((a.created_at || "").slice(5, 16).replace("T", " "))}</span>
         <span class="tag" style="font-size:12px">${a.mode === "picture" ? "🖼" : "📖"} ${a.source === "azure" ? "Azure" : "참조"}</span>

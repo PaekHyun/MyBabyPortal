@@ -260,3 +260,10 @@ pip install azure-cognitiveservices-speech     # 선택 — 미설치면 폴백 
 ### 데스크톱 이력 텍스트 줄바꿈 (2026-12-17 2차)
 
 - 데스크톱 지난 시도 행의 인식 텍스트 `.att-text`: `white-space:nowrap` + `text-overflow:ellipsis`(긴 텍스트 `...` 잘림) → **`white-space:normal` + `overflow-wrap:anywhere`로 줄바꿈 전체 표시**(모바일 적층과 동일한 가독성). 행의 flex 레이아웃(날짜+태그+점수+텍스트+버튼)은 유지 — 텍스트만 여러 줄로 신장.
+
+### 데스크톱 이력 텍스트 재배치 (2026-12-17 3차)
+
+- 인식 텍스트가 Azure 태그·재생버튼 사이 **인라인 13px**로 작고 어색하다는 피드백 → **평가 글씨(💬) 바로 위 들여쓰기(100px) 독립 행**으로 이동. 크기 = 평가 글씨 설정(`en_fb_font_size`, 기본 18) **−2px**(기본 16px, 설정 변경 시 자동 추적 — `--fb-fs` CSS 변수 + `max(12px, calc(...))` 최소 보장), 아래 여백 6px(평가 글씨와 간격 8px).
+- 첫 줄 = 날짜+태그+점수+버튼 유지: `order:99` flex 트릭(DOM 순서 불변 → 모바일 적층 순서 날짜→텍스트→버튼→평가·13px 그대로). `flex:1 1 calc(100% - 100px)` + `margin:0 0 6px 100px`로 2행 래핑.
+- 검증(로컬 실측): 1280px 텍스트 16px/평가 18px·2행·AboveFb·간격 8px·잘림 없음·pageScroll false, 설정 연동(22 → 텍스트 20/평가 22 → 18 복원), 모바일 390px 13px·순서 유지·scroll 없음, 스크린샷 vision 3건 통과. `main.js?v=117`
+
