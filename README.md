@@ -59,7 +59,7 @@ MyBabyPortal/
 ├─ app/            # 서버(FastAPI) + 정적 SPA(app/static) + perspective_crop.py(내장 크롭)
 ├─ data/           # (git 제외) portal.db · files/ · exports/ · secrets/ · certs/(TLS)
 ├─ docs/           # 설계·가이드 문서
-├─ scripts/        # 점검·스모크 스크립트
+├─ scripts/        # 점검·스모크 스크립트 · DB 뷰어(db_view.py)
 ├─ fonts/          # Paperlogy (무료 폰트, git 포함)
 ├─ requirements.txt
 ├─ run.bat
