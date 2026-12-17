@@ -8,7 +8,10 @@ from __future__ import annotations
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from .. import db, gcal, utils
+from .. import config, db, gcal, utils
+import os
+import time
+from pathlib import Path
 
 router = APIRouter(prefix="/api/v1/calendar", tags=["calendar"])
 
@@ -271,14 +274,17 @@ def calendars():
 
 
 def cleanup_orphan_files() -> dict:
-    """고아 파일 정리(B안, 2026-12-17): soft 삭제된 부모 행의 파일(+행)을 동기화마다 정리.
+    """고아 파일 정리(B안, 2026-12-17): 동기화마다 일기·일정 파일의 행↔파일 불일치를 청소.
 
-    대상: ① status='cancelled' 일정의 첨부 ② deleted_at 인 아이일기의 미디어 ③ deleted_at 인 부모일기의 미디어.
-    soft 삭제 행은 UI 복구가 불가하므로 파일이 디스크에 고아로 남는다 — 유예 없이 즉시 제거한다.
-    파일이 비게 된 폴더도 rmdir로 정리. 정리 건수 반환.
+    대상(유예 없음):
+      ① status='cancelled' 일정의 첨부  ② deleted_at 인 아이일기 미디어  ③ deleted_at 인 부모일기 미디어
+        → 파일 + 행 제거. soft 삭제 행은 UI 복구가 불가하므로 즉시 제거한다.
+      ④ 파일이 사라진 행(dead row): 아이/부모 미디어·일정 첨부의 rel_path 파일이 없으면 행만 삭제.
+      ⑤ 행 없는 파일(stray): files/{diary-kid,diary-parents,calendar} 트리에서 DB 어디에도
+        참조되지 않는 파일 삭제 — 최근 10분 내 수정분은 진행 중 업로드 보호(다음 주기에 처리).
+    빈 폴더는 bottom-up rmdir(모듈 루트 유지). 정리 건수 반환.
     """
-    counts = {"calendar": 0, "kid": 0, "parents": 0, "dirs": 0}
-    dirs = set()
+    counts = {"calendar": 0, "kid": 0, "parents": 0, "dead_rows": 0, "stray_files": 0, "dirs": 0}
 
     def sweep(sql: str, table: str) -> int:
         n = 0
@@ -289,8 +295,6 @@ def cleanup_orphan_files() -> dict:
             try:
                 if utils.delete_file(rel):
                     n += 1
-                    if "/" in str(rel):
-                        dirs.add(str(rel).rsplit("/", 1)[0])
             except Exception:  # noqa: BLE001  (경로가 잘못된 한 행이 전체 정리를 막지 않게)
                 pass
         if ids:
@@ -311,14 +315,65 @@ def cleanup_orphan_files() -> dict:
         "JOIN diary_parents_entries e ON e.id = m.entry_id WHERE e.deleted_at IS NOT NULL",
         "diary_parents_media")
 
-    for d in sorted(dirs):
-        try:
-            pth = utils.abs_path(d)
-            if pth.is_dir() and not any(pth.iterdir()):
-                pth.rmdir()
-                counts["dirs"] += 1
-        except Exception:  # noqa: BLE001
-            pass
+    # ④ dead rows: 파일이 이미 없는 행 삭제
+    def sweep_dead(table: str) -> int:
+        ids = []
+        for r in db.query(f"SELECT id AS id, rel_path AS rel_path FROM {table} "
+                          "WHERE rel_path IS NOT NULL AND rel_path != ''"):
+            try:
+                fp = utils.abs_path(str(r["rel_path"]))
+            except ValueError:
+                continue
+            if not fp.exists():
+                ids.append(r["id"])
+        if ids:
+            with db.tx() as c:
+                c.executemany(f"DELETE FROM {table} WHERE id = ?", [(i,) for i in ids])
+        return len(ids)
+
+    counts["dead_rows"] = (sweep_dead("diary_kid_media")
+                           + sweep_dead("diary_parents_media")
+                           + sweep_dead("calendar_attachments"))
+
+    # ⑤ stray files: 행 없는 파일 삭제 (10분 유예 = 진행 중 업로드 보호)
+    known = set()
+    for tbl in ("diary_kid_media", "diary_parents_media", "calendar_attachments"):
+        for r in db.query(f"SELECT rel_path AS rel_path FROM {tbl} "
+                          "WHERE rel_path IS NOT NULL AND rel_path != ''"):
+            known.add(str(r["rel_path"]).replace("\\", "/"))
+    cutoff = time.time() - 600
+    for sub in ("diary-kid", "diary-parents", "calendar"):
+        root = config.FILES_DIR / sub
+        if not root.is_dir():
+            continue
+        for dirpath, _dn, filenames in os.walk(root):
+            for fn in filenames:
+                fp = Path(dirpath) / fn
+                try:
+                    if fp.stat().st_mtime > cutoff:
+                        continue
+                    if fp.relative_to(config.FILES_DIR).as_posix() in known:
+                        continue
+                    fp.unlink()
+                    counts["stray_files"] += 1
+                except OSError:
+                    pass
+
+    # 빈 폴더 bottom-up 정리 (모듈 루트는 유지)
+    for sub in ("diary-kid", "diary-parents", "calendar"):
+        root = config.FILES_DIR / sub
+        if not root.is_dir():
+            continue
+        for dirpath, _dn, _fn in os.walk(root, topdown=False):
+            d = Path(dirpath)
+            if d == root:
+                continue
+            try:
+                if not any(d.iterdir()):
+                    d.rmdir()
+                    counts["dirs"] += 1
+            except OSError:
+                pass
     return counts
 
 

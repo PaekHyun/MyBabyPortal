@@ -147,10 +147,11 @@ export async function viewCalendar() {
       const r = await api("/calendar/sync?calendar=main&full=true", { method: "POST" });
       const d = r.diary || {};
       const extra = (d.kid_mirrored != null) ? ` · 일기(등록 ${(d.kid_mirrored || 0) + (d.parent_mirrored || 0)}, 반영 ${(d.kid_edited || 0) + (d.parent_edited || 0)})` : "";
-      b.textContent = `완료(${r.upserted})${extra}`;
+      const cl = r.cleanup || {};
+      const cln = (cl.calendar || 0) + (cl.kid || 0) + (cl.parents || 0) + (cl.dead_rows || 0) + (cl.stray_files || 0);
+      b.textContent = `완료(${r.upserted})${extra}${cln ? ` · 정리 ${cln}` : ""}`;
     } catch (e) { b.textContent = "실패"; alert("동기화 실패: " + (e.message || e)); }
-    setTimeout(() => { b.textContent = old; b.disabled = false; }, 1500);
-    viewCalendar();
+    setTimeout(() => { b.textContent = old; b.disabled = false; viewCalendar(); }, 1500);
   };
   v.querySelector("#calAddBtn").onclick = () => openEventDialog(sel);
   v.querySelectorAll("[data-cat]").forEach((ch) => ch.onclick = () => {

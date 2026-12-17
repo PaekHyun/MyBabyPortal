@@ -521,3 +521,13 @@ app/
 - 호출 지점: ① `run_sync()` 함수 최초 — 수동 "🔄 구글 동기화" 버튼·자동 루프 공용, **구글 미연결 상태에서도 동작** ② 자동 루프(`main.py`)의 구글 미연결 분기 — 60초 주기(정리만, 동기화 생략). `sync_minutes<=0`(자동 동기화 꺼짐)이면 루프 정지도 하지 않는다.
 - 검증(로컬 실증, 구글 미연결): 삭제→동기화→파일/행/빈 폴더 전부 제거, 멱등(재동기화 0건), 신규 고아 즉시 정리, 자동 루프 훅 발동 확인.
 - 한계: "구글에서 삭제 → `pull_deletions`가 soft 삭제" 트리거 자체는 구글 자격증명이 필요해 로컬 미검증(기존 코드). soft 삭제 후 파일 정리는 별도 검증 완료. 전체 동기화 시 구글에서 완전히 사라진 일정의 로컬 행 잔존 갭은 별도 건(미수정).
+
+## 18. 고아 파일 정리 확장 — dead row + stray files (2026-12-17)
+
+- 배경: 앨범 PDF 생성 시 "아이 일기에서 삭제한 그림"이 포함되는 보고. 원인으로 추정되는 두 가지 불일치 유형을cleanup이 bidirectional 청소:
+  - **④ dead row(파일은 사라졌는데 행 잔존)**: 아이/부모 미디어·일정 첨부의 `rel_path` 파일이 디스크에 없으면 **행만 삭제** —.album 쿼리는 행 기반이라 dead row가 PDF에 노출되던 경로 차단.
+  - **⑤ stray file(행은 있는데 파일 잔존 반대 방향 — 행 없는 파일)**: `files/{diary-kid,diary-parents,calendar}` 트리에서 DB 어느 테이블의 `rel_path`에도 참조되지 않는 파일 삭제. **최근 10분 내 수정 파일은 보호**(진행 중 업로드 유예 — save_upload 후 행 INSERT 직전 인터셉트 방지, 다음 주기에 처리).
+- 그룹 삭제 맥락: 사진 업로드 1건 = original+cropped+thumb 행(`group_id` 공유) — `DELETE /diary-kid/media/{id}`는 그룹 전체+파일 삭제(현재 코드). 단 **`group_id` 컬럼 도입 이전 구데이터는 group_id=NULL** → UI가 solo 행으로 각각 표시·삭제 1개=1개 삭제 → 형제 행+파일 잔존 가능(사용자 앨범 incident 추정 원인). 잔여 solo 행은 수정창에서 ✕ 각각 삭제 또는 ④⑤ sweep이 행↔파일 불일치 청소.
+- 빈 폴더 정리: 기존 "삭제 파일의 부모 폴더만" → **bottom-up walk rmdir**(모듈 루트 `files/<모듈>` 은 유지). 중첩 빈 폴더도 한 번에 제거.
+- 동기화 버튼 피드백 수정: `viewCalendar()`가 응답 직후 **즉시 re-render**되어 "완료(N)" 피드백이 한 번의 렌더로 지워지던 것(기존 결함) → `setTimeout` 안으로 이동 — "완료(N) · 일기(...) · **정리 M**"이 1.5초 표시 후 리렌더. M = calendar+kid+parents+dead_rows+stray_files 합(0이면 미표시).
+- 검증(로컬 실측, 구글 미연결): live 일기(행2+파일2) **생존** / dead row(파일 disk 제거) 행 삭제 / soft 삭제 kid·parents 행+파일 제거 / cancelled 첨부 제거 / stray old 삭제+**new(유예) 보호** / 멱등(2번째 sync 전부 0) / 빈 폴더 4+1개 rmdir / album PDF 200(25KB, deleted 항목 구조적 제외) / 버튼 "정리 1" 표시 확인.
