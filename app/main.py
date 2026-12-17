@@ -58,7 +58,15 @@ async def _auto_sync_loop():
             from .modules import calendar as cal_mod
             cfg = gcal.load_config()
             minutes = int(cfg.get("sync_minutes", 10) or 0)
-            if minutes <= 0 or not gcal.is_connected():
+            if minutes <= 0:
+                await _asyncio.sleep(60)
+                continue
+            if not gcal.is_connected():
+                # 구글 미연결: 자동 동기화는 생략 — 고아 파일 정리(B안)만 60초 주기로 돈다
+                try:
+                    await _asyncio.to_thread(cal_mod.cleanup_orphan_files)
+                except Exception:
+                    pass
                 await _asyncio.sleep(60)
                 continue
             await _asyncio.sleep(minutes * 60)

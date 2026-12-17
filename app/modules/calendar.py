@@ -270,6 +270,58 @@ def calendars():
     return {"catalog": catalog, "discovered": discovered, "error": gerr}
 
 
+def cleanup_orphan_files() -> dict:
+    """고아 파일 정리(B안, 2026-12-17): soft 삭제된 부모 행의 파일(+행)을 동기화마다 정리.
+
+    대상: ① status='cancelled' 일정의 첨부 ② deleted_at 인 아이일기의 미디어 ③ deleted_at 인 부모일기의 미디어.
+    soft 삭제 행은 UI 복구가 불가하므로 파일이 디스크에 고아로 남는다 — 유예 없이 즉시 제거한다.
+    파일이 비게 된 폴더도 rmdir로 정리. 정리 건수 반환.
+    """
+    counts = {"calendar": 0, "kid": 0, "parents": 0, "dirs": 0}
+    dirs = set()
+
+    def sweep(sql: str, table: str) -> int:
+        n = 0
+        ids = []
+        for r in db.query(sql):
+            rel = r["rel_path"]
+            ids.append(r["id"])
+            try:
+                if utils.delete_file(rel):
+                    n += 1
+                    if "/" in str(rel):
+                        dirs.add(str(rel).rsplit("/", 1)[0])
+            except Exception:  # noqa: BLE001  (경로가 잘못된 한 행이 전체 정리를 막지 않게)
+                pass
+        if ids:
+            with db.tx() as c:
+                c.executemany(f"DELETE FROM {table} WHERE id = ?", [(i,) for i in ids])
+        return n
+
+    counts["calendar"] = sweep(
+        "SELECT a.id AS id, a.rel_path AS rel_path FROM calendar_attachments a "
+        "JOIN calendar_events e ON e.id = a.event_id WHERE e.status = 'cancelled'",
+        "calendar_attachments")
+    counts["kid"] = sweep(
+        "SELECT m.id AS id, m.rel_path AS rel_path FROM diary_kid_media m "
+        "JOIN diary_kid_entries e ON e.id = m.entry_id WHERE e.deleted_at IS NOT NULL",
+        "diary_kid_media")
+    counts["parents"] = sweep(
+        "SELECT m.id AS id, m.rel_path AS rel_path FROM diary_parents_media m "
+        "JOIN diary_parents_entries e ON e.id = m.entry_id WHERE e.deleted_at IS NOT NULL",
+        "diary_parents_media")
+
+    for d in sorted(dirs):
+        try:
+            pth = utils.abs_path(d)
+            if pth.is_dir() and not any(pth.iterdir()):
+                pth.rmdir()
+                counts["dirs"] += 1
+        except Exception:  # noqa: BLE001
+            pass
+    return counts
+
+
 @router.post("/sync")
 def sync(calendar: str = "main", full: bool = False):
     """구글 → 로컬 동기화(수동). 캘린더 + 일기(미러 등록·수정·삭제 반영)를 함께 처리한다.
@@ -296,6 +348,11 @@ def run_sync(calendar: str = "main", full: bool = False):
     - calendar=main 이면 설정의 calendar_ids.main 목록(여러 캘린더)을 모두 동기화.
     - full=true 면 저장된 syncToken을 무시하고 전체를 다시 가져온다(페이지 끝까지).
     """
+    # 고아 파일 정리(B안): 동기화마다 실행 — 구글 미연결(수동 버튼)에서도 동작한다
+    try:
+        cleanup = cleanup_orphan_files()
+    except Exception as e:  # noqa: BLE001
+        cleanup = {"error": f"cleanup-failed: {type(e).__name__}: {e}"[:300]}
     cfg = gcal.load_config()
     ids_map = cfg.get("calendar_ids") or {}
     if calendar == "main":
@@ -364,4 +421,4 @@ def run_sync(calendar: str = "main", full: bool = False):
                           (f"sync_token:{cal_id}", data["nextSyncToken"]))
         total += n
         results.append({"calendar_id": cal_id, "upserted": n, "full": token is None})
-    return {"calendar": calendar, "upserted": total, "results": results}
+    return {"calendar": calendar, "upserted": total, "results": results, "cleanup": cleanup}
