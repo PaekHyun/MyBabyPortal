@@ -252,7 +252,7 @@ function openEventDialog(dateStr) {
 
 async function openEventDetail(id) {
   const e = await api(`/calendar/events/${id}`);
-  const atts = (e.attachments || []).map((a) => `<div class="att"><a href="${API}/calendar/attachments/${a.id}" target="_blank">📎 ${esc(a.file_name)}</a><button class="ghost" data-aDel="${a.id}">삭제</button></div>`).join("") || `<div class="muted">첨부 없음</div>`;
+  const atts = (e.attachments || []).map((a) => `<div class="att"><a href="${API}/calendar/attachments/${a.id}" target="_blank">📎 ${esc(a.file_name)}</a><button class="ghost" data-adel="${a.id}">삭제</button></div>`).join("") || `<div class="muted">첨부 없음</div>`;
   const dlg = el(`<dialog><div class="body">
     <div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">일정 수정</h3><button class="ghost" id="edX" title="닫기" style="padding:4px 10px">✕</button></div>
     <div class="row"><input class="grow" id="edTitle" placeholder="제목" value="${esc(e.summary || "")}" /></div>
@@ -299,8 +299,9 @@ async function openEventDetail(id) {
       dlg.remove(); openEventDetail(id);
     }
   };
-  dlg.querySelectorAll("[data-aDel]").forEach((b) => b.onclick = async () => {
-    await api(`/calendar/attachments/${b.dataset.aDel}`, { method: "DELETE" }); dlg.remove(); openEventDetail(id);
+  dlg.querySelectorAll("[data-adel]").forEach((b) => b.onclick = async () => {
+    // data- 속성명은 파싱 시 소문자화된다(data-aDel → data-adel) → dataset.adel로 읽어야 한다.
+    await api(`/calendar/attachments/${b.dataset.adel}`, { method: "DELETE" }); dlg.remove(); openEventDetail(id);
   });
   dlg.querySelector("#evDel").onclick = async () => {
     if (confirm("이 일정을 삭제할까요?")) { await api(`/calendar/events/${id}`, { method: "DELETE" }); dlg.remove(); viewCalendar(); }

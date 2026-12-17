@@ -314,7 +314,7 @@ data/files/calendar/<calendarId>/<eventId>/<원본파일명>
 | POST | `/events/{id}/attachments` | multipart 업로드 → `data/files/calendar/...` |
 | GET | `/events/{id}/attachments` | 첨부 목록 |
 | GET | `/attachments/{attId}` | 파일 다운로드(스트리밍) |
-| DELETE | `/attachments/{attId}` | 휴지통 이동 |
+| DELETE | `/attachments/{attId}` | **파일 + DB 행 삭제**(일기 media 삭제와 동일 관례 — 그전에는 DB 행만 삭제해 고아 파일 잔존) |
 
 ### 8.6 예시 (조회)
 ```jsonc
@@ -510,3 +510,4 @@ app/
 - **대화상자 통일**: 일정 추가/수정 대화상자에 우상단 **✕**, 버튼 순서 **삭제→저장→닫기**(아이/부모 일기와 통일).
 - **첨부 업로드 진행률 %**: `core.js` `upload(path, files, onProgress?)` — onProgress가 있으면 **XHR** 경로(`xhr.upload.onprogress`, fetch에는 진행 이벤트 없음). 응답 전까지 **99% 상한**, 다중 파일 합산 %. 추가(evProg)·수정(detProg) 대화상자에 "업로드 중… N%" 표시.
 - 검증: node --check ×4 + 브라우저(버튼 순서·✕ 닫기·진행 레이블 `0%→99%` 갱신 관찰·30MB 전체 저장·첨부 API 등록 확인).
+- **첨부 삭제 수정(같은 날 후속)**: 일정 수정창 첨부 '삭제'가 무반응이던 문제 — `data-aDel` 속성은 HTML 파싱 때 소문자화(`data-adel`)되는데 코드는 `dataset.aDel`을 읽어 `undefined` → `/calendar/attachments/undefined` → 422 → async 핸들러가 조용히 죽었음. `data-adel`/`dataset.adel`로 통일. 아울러 DELETE가 **DB 행만 삭제**해 고아 파일이 남던 것 → 일기 media 삭제 관례처럼 **파일(`utils.delete_file`) + 행 동시 삭제** + 없는 행 404. `main.js?v=112`

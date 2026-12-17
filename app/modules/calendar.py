@@ -172,6 +172,11 @@ def serve_attachment(aid: int):
 
 @router.delete("/attachments/{aid}")
 def delete_attachment(aid: int):
+    """첨부 삭제 — 파일 + DB 행(일기 media 삭제와 동일 관례)."""
+    row = db.query_one("SELECT rel_path FROM calendar_attachments WHERE id = ?", (aid,))
+    if not row:
+        raise HTTPException(404, "attachment not found")
+    utils.delete_file(row["rel_path"])
     with db.tx() as c:
         c.execute("DELETE FROM calendar_attachments WHERE id = ?", (aid,))
     return {"ok": True}
