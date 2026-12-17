@@ -157,9 +157,10 @@ async def _heal_bad_crops_bg():
     def _run():
         try:
             from .modules import diary_kid
+            n0 = diary_kid.backfill_media_group_ids()
             n = diary_kid.heal_bad_crops()
-            if n:
-                print(f"[kid] 불량 cropped 산물 {n}건 제거(원본 보존)", flush=True)
+            if n0 or n:
+                print(f"[kid] group_id 백필 {n0}행, 불량 cropped 산물 {n}건 제거(원본 보존)", flush=True)
         except Exception:  # noqa: BLE001
             pass
 

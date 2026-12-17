@@ -389,3 +389,10 @@ app/modules/diary_kid/
   실측: 오탐(면적 14%, 출력 0.32W) → 거부 / 진짜 책(44.5%, 0.67W) → 유지 / 풀프레임(99.8%, 항등) → 유지.
 - **자동 치유**: `heal_bad_crops()`(diary_kid) — 서버 시작 시 백그라운드 1회. 기존 불량 cropped 행+파일을 제거한다(원본·썸네일은 절대 보존). NULL-group row는 절대 하한(짧은 변 400px 미만) 사용. 실측: cropped 12→4(8건 제거), 고아 파일 0.
 - 신규 업로드 실측: blob(오탐 사례) → `original_only` / 책 사진 → `cropped` 유지.
+
+## 23. 구(이전) row group_id 백필 (2026-12-17)
+
+- **버그**: group_id 마이그레이션 이전 업로드 row는 group_id가 NULL — 앨범 쿼리의 "크롭본 우선" NOT EXISTS 짝지기가 `NULL = NULL`로 깨져 **원본+크롭본이 함께 앨범에 수록**됐다(같은 그림 2장). 그룹 기반 삭제(delete_entry)도 NULL row에서는 1행만 지워 잔존.
+- **수정**: `backfill_media_group_ids()`(diary_kid) — 서버 시작 훅에서 백필 → heal 순서 1회 실행. 짝지기는 **같은 entry + 같은 파일명(업로드명) + created_at 5초 이내 클러스터**; 클러스터마다 공유 gid 부여. 같은 파일명의 재업로드(간격 5초 초과)는 별도 그룹으로 분리.
+- 파일명 규칙: original `{uuid8}_{filename}` / cropped `…_cropped_{filename}` / thumb `…_thumb_{filename}` (패턴 불일치 row는 NULL 유지 — 기존 동작과 동일, 회귀 없음).
+- 실측: 같은 파일명 2회 업로드(30분 간격) → 서로 다른 gid 2개, 앨범 쿼리 결과 크롭본만(원본 제외) ✓.

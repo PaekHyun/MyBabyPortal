@@ -92,6 +92,56 @@ def _try_crop(data: bytes) -> bytes | None:
         return None
 
 
+def backfill_media_group_ids() -> int:
+    """group_id NULL인 이전 업로드 row에 그룹 키를 채운다 (마이그레이션 이전 업로드 대응).
+
+    NULL이면 앨범 쿼리의 NOT EXISTS 짝지기가 깨져 원본+크롭본이 함께 수록된다.
+    짝지 규칙: 같은 entry + 같은 파일명(업로드명) + created_at 5초 이내 클러스터.
+    파일명 규칙(uploads 참고): original `{uuid8}_{filename}` / cropped `…_cropped_{filename}` / thumb `…_thumb_{filename}`.
+    반환: 업데이트된 row 수.
+    """
+    from collections import defaultdict
+    from datetime import datetime
+    rows = db.query("SELECT id, role, rel_path, entry_id, created_at FROM diary_kid_media WHERE group_id IS NULL")
+    if not rows:
+        return 0
+
+    def suffix(rel: str) -> str:
+        base = rel.rsplit("/", 1)[-1]
+        m = re.match(r"^[0-9a-fA-F]{8}_(?:cropped_|thumb_)?(.+)$", base)
+        return m.group(1) if m else base
+
+    def parse_t(s):
+        try:
+            return datetime.fromisoformat(s)
+        except Exception:  # noqa: BLE001
+            return None
+
+    idx = defaultdict(list)
+    for r in rows:
+        idx[(r["entry_id"], suffix(r["rel_path"]))].append(r)
+
+    updated = 0
+    for key, rs in idx.items():
+        rs.sort(key=lambda r: r["created_at"] or "")
+        clusters, cluster = [], [rs[0]]
+        for r in rs[1:]:
+            t1, t2 = parse_t(cluster[-1]["created_at"]), parse_t(r["created_at"])
+            if t1 and t2 and (t2 - t1).total_seconds() <= 5:
+                cluster.append(r)
+            else:
+                clusters.append(cluster)
+                cluster = [r]
+        clusters.append(cluster)
+        for cl in clusters:
+            gid = uuid.uuid4().hex[:12]
+            for r in cl:
+                with db.tx() as conn:
+                    conn.execute("UPDATE diary_kid_media SET group_id=? WHERE id=?", (gid, r["id"]))
+                updated += 1
+    return updated
+
+
 def heal_bad_crops() -> int:
     """기존 불량 cropped 행+파일 제거 (검증 없던 시절의 오탐 산물).
 
