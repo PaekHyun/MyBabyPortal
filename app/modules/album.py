@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import os
+import textwrap
 import uuid
 
 from fastapi import APIRouter, HTTPException
@@ -36,6 +37,44 @@ def _register_font():
     return "Helvetica"
 
 
+def _video_frame_bytes(fp) -> bytes | None:
+    """영상 파일에서 프레임 1장을 JPEG 바이트로 (중간 50% → 10% → 시작 순으로 시도).
+
+    cv2 미설치·추출 실패 시 None — 앨범에서 영상은 건너뜀(기동 동작). opencv-python(requirements) 사용.
+    """
+    try:
+        import cv2
+    except Exception:
+        return None
+    cap = None
+    try:
+        cap = cv2.VideoCapture(str(fp))
+        if not cap.isOpened():
+            return None
+        n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 0)
+        dur_ms = (n / fps * 1000.0) if (n > 0 and fps > 0) else 0.0
+        for ratio in (0.5, 0.1, 0.0):
+            if dur_ms > 0:
+                cap.set(cv2.CAP_PROP_POS_MSEC, dur_ms * ratio)
+            elif n > 0:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, int(n * ratio))
+            ok, frame = cap.read()
+            if ok and frame is not None:
+                good, buf = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+                if good:
+                    return buf.tobytes()
+        return None
+    except Exception:
+        return None
+    finally:
+        if cap is not None:
+            try:
+                cap.release()
+            except Exception:
+                pass
+
+
 @router.post("/export")
 def export(payload: dict):
     date_from = payload.get("date_from", "1900-01-01")
@@ -63,19 +102,22 @@ def export(payload: dict):
         return h - 25 * mm
 
     def ensure(space):
+        """현재 y에서 space 확보 불가(하단 여백 40mm 기준) → 새 페이지.
+        (구현은 space를 무시한 채 40mm만 검사 — 사진 하단이 종이 밖으로 잘리던 버그 수정, 2026-12-17)"""
         nonlocal y
-        if y < 40 * mm:
+        if y - space < 40 * mm:
             cv.showPage()
             y = newpage()
 
     def put_text(text, size=11, gap=6):
         nonlocal y
-        ensure(gap * mm + 4)
         cv.setFont(font, size)
-        for line in str(text or "").splitlines() or [""]:
-            ensure(6 * mm)
-            cv.drawString(20 * mm, y, line[:90])
-            y -= 6 * mm
+        for raw in str(text or "").splitlines() or [""]:
+            # 42자 ≈ 사용가능폭(170mm) — 긴 줄 오른쪽 잘림 방지(wrap), 90자 절삭은 제거
+            for line in textwrap.wrap(raw, width=42) or [""]:
+                ensure(gap * mm)
+                cv.drawString(20 * mm, y, line)
+                y -= gap * mm
         y -= 2 * mm
 
     def put_photo(rel):
@@ -83,16 +125,24 @@ def export(payload: dict):
         fp = utils.abs_path(rel)
         if not fp.exists():
             return
-        ensure(60 * mm)
         try:
             from reportlab.lib.utils import ImageReader
-            img = ImageReader(str(fp))
+            if utils.is_video(fp.name):
+                # 영상: 프레임 1장(JPEG 바이트)으로 수록 — cv2 없으면 None → 건너뜀
+                data = _video_frame_bytes(fp)
+                if not data:
+                    return
+                img = ImageReader(io.BytesIO(data))
+            else:
+                img = ImageReader(str(fp))
             iw, ih = img.getSize()
             maxw = 80 * mm
             maxh = 60 * mm
             scale = min(maxw / iw, maxh / ih)
-            cv.drawImage(img, 20 * mm, y - ih * scale, width=iw * scale, height=ih * scale)
-            y -= ih * scale + 4 * mm
+            ph = ih * scale
+            ensure(ph + 4 * mm)   # 사진 높이+간격 확보 — 하단 잘림 방지
+            cv.drawImage(img, 20 * mm, y - ph, width=iw * scale, height=ph)
+            y -= ph + 4 * mm
         except Exception:
             pass
 
@@ -106,7 +156,7 @@ def export(payload: dict):
             if r["note"]:
                 put_text(r["note"], 10)
             # 크롭본 우선: 같은 그룹에 original+cropped가 있으면 cropped만 (앨범 중복 사진 방지, 2026-12-17)
-            for m in db.query("SELECT rel_path FROM diary_kid_media m WHERE m.entry_id=? AND m.role IN ('cropped','original') "
+            for m in db.query("SELECT rel_path FROM diary_kid_media m WHERE m.entry_id=? AND m.role IN ('cropped','original','video') "
                               "AND NOT EXISTS (SELECT 1 FROM diary_kid_media x WHERE x.entry_id=m.entry_id "
                               "AND x.group_id=m.group_id AND x.role='cropped' AND x.id<>m.id)",
                               (r["id"],)):
@@ -121,7 +171,7 @@ def export(payload: dict):
             put_text(f"{r['diary_date']}  {r['author']}  {r['title'] or ''}")
             if r["body"]:
                 put_text(r["body"], 10)
-            for m in db.query("SELECT rel_path FROM diary_parents_media WHERE entry_id=? AND kind='photo'", (r["id"],)):
+            for m in db.query("SELECT rel_path FROM diary_parents_media WHERE entry_id=? AND kind IN ('photo','video')", (r["id"],)):
                 put_photo(m["rel_path"])
 
     if "board" in modules:

@@ -206,7 +206,18 @@
 - **생성 피드백(2026-12-17 추가)**: "PDF 생성" 버튼 → 비활성 + "PDF 생성 중…" → 성공 시 "생성 완료 ✓" → 1.2초 후 버튼 원복 + 이력 refresh(viewAlbum을 setTimeout 안에 — 즉시 re-render가 피드백을 지우던 교훈 적용). 실패 시 "실패" + alert. 실측: 사진 26장 export 0.45초(사진 수에 비례 증가).
 - **크롭본 우선(중복 사진 방지)**: 아이 일기 미디어 쿼리 `role IN ('cropped','original')`에 NOT EXISTS 조건 추가 — 같은 group에 original+cropped가 모두 있으면 **cropped만** 수록. 기존에는 원근 보정이 성공한 사진이 원본+보정본 2행씩 있어 PDF에 같은 그림이 2장씩 들어갔음. **원본 파일 보존 원칙(모듈 3 §4.2 "원본은 항상 보존")은 그대로** — 앨범 수록만 보정본 우선. 보정 실패/구데이터(original-only)는 original 유지. 검증: 그룹 entry → cropped만 / original-only → original 유지 / export 200.
 
-## 15. 참고
+## 15. 영상 프레임 수록 + 레이아웃 잘림 수정 (2026-12-17)
+
+- **영상 프레임 수록**: 기존 앨범은 영상 미포함(사진 롤만). 이제 영상 첨부도 **프레임 1장**을 사진으로 수록 —
+  - 쿼리: 아이 `role IN ('cropped','original','video')`, 부모 `kind IN ('photo','video')` (게시판 media는 이미 전체 포함).
+  - `_video_frame_bytes()`: 중간(50%) → 10% → 시작 순으로 시도, JPEG(q85) 인코딩. 프레임은 **저장하지 않음** — 내보내기 시점 파생물(BytesIO → PDF 직행).
+  - **opencv-python(cv2) 필요** — requirements.txt에 이미 등재(원근 보정과 동일 의존). 미설치·추출 실패 시 해당 영상만 건너뜀(포털 정상 동작).
+- **레이아웃 잘림 수정**: `ensure(space)`가 space 인자를 무시한 채 고정 40mm만 검사 → 사진(최대 60mm)이 y 40~100mm 구간에서 그려질 때 하단이 종이 아래로 잘리던 원인.
+  - 수정: `y - space < 40mm`이면 새 페이지. `put_photo`는 그리기 전 `사진높이 + 4mm`를 확보.
+  - `put_text`: 90자 절삭 제거 → **42자 word wrap**(≈170mm 사용폭) — 긴 메모의 오른쪽 잘림도 함께 수정.
+- 검증(실측): 사진 14(크롭본 우선 그룹 포함) + 영상 2 + 부모 사진 1 + 부모 영상 1 → export 200, **이미지 배치 17/17**(영상 프레임 2 포함), **하단 전부 40mm 여백 이상**, 오른쪽 넘침 없음, 7페이지.
+
+## 16. 참고
 - roadmap: [roadmap.md](roadmap.md) §2.10 · §3 · §4(P12) · §5.1(#11) · §7
 - 대상 모듈: [Module3-아이일기장.md](Module3-아이일기장.md) · [Module4-엄마아빠일기장.md](Module4-엄마아빠일기장.md) · [Module7-가족게시판.md](Module7-가족게시판.md)
 - 진입점: [Module1-통합홈화면.md](Module1-통합홈화면.md)
