@@ -102,8 +102,27 @@ def export(payload: dict):
 
     f_body, f_med, f_bold = _register_fonts()
     buf = io.BytesIO()
-    cv = canvas.Canvas(buf, pagesize=A4)
     w, h = A4
+
+    # 페이지 번호 푸터 — 2-pass replay 패턴 (표지=1페이지 제외, 본문은 1부터)
+    class NumberedCanvas(canvas.Canvas):
+        def showPage(self):
+            self._saved.append(dict(self.__dict__))
+            self._startPage()
+
+        def save(self):
+            total = len(self._saved)
+            for state in self._saved:
+                self.__dict__.update(state)
+                if self._pageNumber > 1:
+                    self.setFont(f_body, 9)
+                    self.setFillColor(GRAY)
+                    self.drawRightString(w - M_R, 12 * mm, f"{self._pageNumber - 1} / {total - 1}")
+                canvas.Canvas.showPage(self)
+            canvas.Canvas.save(self)
+
+    cv = NumberedCanvas(buf, pagesize=A4)
+    cv._saved = []
 
     # ── 레이아웃 상수 — 2단(왼쪽 사진·오른쪽 내용) + 파스텔 섹션 박스 (2026-12-17 리디자인) ──
     M_L = M_R = 18 * mm
@@ -152,17 +171,22 @@ def export(payload: dict):
             cv.showPage()
             y = TOP
 
-    def put_section(title, key):
-        """섹션 머리글 — 파스텔 라운드 컬러박스 안 글자 (캘린더 스타일)."""
+    def put_section(title, key, count_text=""):
+        """섹션 머리글 — 파스텔 라운드 컬러박스 안 글자 + 요약(N일 · M장)."""
         nonlocal y
         ensure(SEC_H + 9 * mm)
         fill, txt, _ = SEC_STYLE[key]
         cv.setFont(f_bold, 16)
-        bw = cv.stringWidth(title, f_bold, 16) + 16 * mm
+        tw = cv.stringWidth(title, f_bold, 16)
+        cw = cv.stringWidth(count_text, f_body, 10.5) if count_text else 0
+        bw = tw + (cw + 5 * mm if count_text else 0) + 16 * mm
         cv.setFillColor(fill)
         cv.roundRect(M_L, y - SEC_H, bw, SEC_H, 4 * mm, stroke=0, fill=1)
         cv.setFillColor(txt)
         cv.drawString(M_L + 8 * mm, y - SEC_H + 5 * mm, title)
+        if count_text:
+            cv.setFont(f_body, 10.5)
+            cv.drawString(M_L + 8 * mm + tw + 5 * mm, y - SEC_H + 4.6 * mm, count_text)
         y -= SEC_H + 9 * mm
 
     def put_entry(date_str, header, text, media, accent):
@@ -179,7 +203,8 @@ def export(payload: dict):
             if not fp.exists():
                 continue
             try:
-                if utils.is_video(fp.name):
+                is_vid = utils.is_video(fp.name)
+                if is_vid:
                     data = _video_frame_bytes(fp)   # cv2 없으면 None → 그 영상만 건너뜀
                     if not data:
                         continue
@@ -188,7 +213,7 @@ def export(payload: dict):
                     img = ImageReader(str(fp))
                 iw, ih = img.getSize()
                 scale = min(PHOTO_W / iw, PHOTO_H / ih)
-                readers.append((img, iw * scale, ih * scale))
+                readers.append((img, iw * scale, ih * scale, is_vid))
                 left_h += ih * scale + 4 * mm
             except Exception:
                 continue
@@ -214,14 +239,44 @@ def export(payload: dict):
 
         def draw_photos():
             nonlocal yL
-            for img, pw, ph in readers:
+            for img, pw, ph, is_vid in readers:
                 if yL - ph < BOTTOM:
                     cv.showPage()
                     yL, yR = TOP - 6 * mm, TOP
                     cv.setFont(f_body, 8.5)
                     cv.setFillColor(GRAY)
                     cv.drawString(PHOTO_X, TOP, marker)
+                # 부드러운 그림자 (오른쪽 아래 1mm 오프셋, 반투명)
+                cv.saveState()
+                cv.setFillColor(HexColor("#8A8A8A"))
+                cv.setFillAlpha(0.22)
+                cv.rect(PHOTO_X + 1 * mm, yL - ph - 1 * mm, pw, ph, stroke=0, fill=1)
+                cv.restoreState()
                 cv.drawImage(img, PHOTO_X, yL - ph, width=pw, height=ph)
+                # 얇은 테두리
+                cv.setStrokeColor(HexColor("#E3E3E3"))
+                cv.setLineWidth(0.75)
+                cv.rect(PHOTO_X, yL - ph, pw, ph, stroke=1, fill=0)
+                if is_vid:
+                    # 영상 배지 (우상단 코너) — 반투명 진박스 + 흰 재생 삼각형 + "Video"
+                    cv.setFont(f_body, 7)
+                    tw = cv.stringWidth("Video", f_body, 7)
+                    bw, bh = tw + 8 * mm, 5 * mm
+                    bx, by = PHOTO_X + pw - bw - 1.5 * mm, yL - bh - 1.5 * mm
+                    cv.saveState()
+                    cv.setFillColor(HexColor("#3A3A3A"))
+                    cv.setFillAlpha(0.62)
+                    cv.roundRect(bx, by, bw, bh, 1.5 * mm, stroke=0, fill=1)
+                    cv.restoreState()
+                    cv.setFillColor(HexColor("#FFFFFF"))
+                    path = cv.beginPath()
+                    tx, ty = bx + 2.4 * mm, by + 1.4 * mm
+                    path.moveTo(tx, ty)
+                    path.lineTo(tx + 2.4 * mm, ty + 1.1 * mm)
+                    path.lineTo(tx, ty + 2.2 * mm)
+                    path.close()
+                    cv.drawPath(path, stroke=0, fill=1)
+                    cv.drawString(bx + 5.6 * mm, by + 1.4 * mm, "Video")
                 yL -= ph + 4 * mm
 
         def draw_text():
@@ -265,14 +320,18 @@ def export(payload: dict):
         rows = db.query("SELECT * FROM diary_kid_entries WHERE deleted_at IS NULL AND diary_date BETWEEN ? AND ? "
                         "ORDER BY diary_date", (date_from, date_to))
         if rows:
-            section_start()
-            put_section("아이 일기", "diary-kid")
+            entries = []
             for r in rows:
                 # 크롭본 우선: 같은 그룹에 original+cropped가 있으면 cropped만 (앨범 중복 사진 방지)
                 meds = [m["rel_path"] for m in db.query(
                     "SELECT rel_path FROM diary_kid_media m WHERE m.entry_id=? AND m.role IN ('cropped','original','video') "
                     "AND NOT EXISTS (SELECT 1 FROM diary_kid_media x WHERE x.entry_id=m.entry_id "
                     "AND x.group_id=m.group_id AND x.role='cropped' AND x.id<>m.id)", (r["id"],))]
+                entries.append((r, meds))
+            n_media = sum(len(meds) for _, meds in entries)
+            section_start()
+            put_section("아이 일기", "diary-kid", f"{len(rows)}일 · 사진 {n_media}장")
+            for r, meds in entries:
                 put_entry(r["diary_date"], f"{r['diary_date']}  {r['title'] or ''}".rstrip(),
                           r["note"], meds, SEC_STYLE["diary-kid"][2])
 
@@ -280,11 +339,15 @@ def export(payload: dict):
         rows = db.query("SELECT * FROM diary_parents_entries WHERE deleted_at IS NULL AND diary_date BETWEEN ? AND ? "
                         "ORDER BY diary_date", (date_from, date_to))
         if rows:
-            section_start()
-            put_section("엄마아빠 일기", "diary-parents")
+            entries = []
             for r in rows:
                 meds = [m["rel_path"] for m in db.query(
                     "SELECT rel_path FROM diary_parents_media WHERE entry_id=? AND kind IN ('photo','video')", (r["id"],))]
+                entries.append((r, meds))
+            n_media = sum(len(meds) for _, meds in entries)
+            section_start()
+            put_section("엄마아빠 일기", "diary-parents", f"{len(rows)}일 · 사진 {n_media}장")
+            for r, meds in entries:
                 hdr = f"{r['diary_date']}  {r['author'] or ''}  {r['title'] or ''}"
                 put_entry(r["diary_date"], " ".join(hdr.split()), r["body"], meds, SEC_STYLE["diary-parents"][2])
 
@@ -292,10 +355,14 @@ def export(payload: dict):
         rows = db.query("SELECT * FROM board_posts WHERE deleted_at IS NULL AND substr(posted_at,1,10) BETWEEN ? AND ? "
                         "ORDER BY posted_at", (date_from, date_to))
         if rows:
-            section_start()
-            put_section("가족 게시판", "board")
+            entries = []
             for r in rows:
                 meds = [m["rel_path"] for m in db.query("SELECT rel_path FROM board_media WHERE post_id=?", (r["id"],))]
+                entries.append((r, meds))
+            n_media = sum(len(meds) for _, meds in entries)
+            section_start()
+            put_section("가족 게시판", "board", f"{len(rows)}일 · 사진 {n_media}장")
+            for r, meds in entries:
                 put_entry(r["posted_at"][:10], f"{r['posted_at'][:10]}  {r['author'] or ''}".rstrip(),
                           r["body"], meds, SEC_STYLE["board"][2])
 
