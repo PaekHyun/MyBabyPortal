@@ -6,7 +6,7 @@ export async function viewSearch() {
   v.innerHTML = `
     <div class="search-hero">
       <input id="sq" placeholder="검색 (한국어 초성 가능: ㅅㅍ)" autofocus />
-      <div class="row" style="justify-content:center;margin-top:10px">
+      <div class="row ssort-row" style="margin-top:10px">
         <select style="width:160px" id="ssort"><option value="relevance">정확도순</option><option value="recent">최신순</option></select>
       </div>
     </div>

@@ -100,7 +100,7 @@ export async function viewCalendar() {
       <button class="sw" id="calNext">›</button>
       <button class="ghost" id="calToday">오늘</button>
       <button class="ghost" id="calSync" title="구글 캘린더 + 일기를 다시 맞춥니다">🔄 구글 동기화</button>
-      <span class="muted">날짜를 클릭하면 오른쪽에 그 날의 일정이 표시됩니다.</span>
+      <span class="muted">날짜를 클릭하면 그 날의 일정이 표시됩니다.</span>
     </div>
     <div class="cal-legend">${CAL.catalog.map((c, i) => {
       const on = !CAL.hidden[c.id];
@@ -185,17 +185,29 @@ export async function viewCalendar() {
   });
 }
 
+// 모바일(≤600px): 칸의 제목 칩 대신 점 뱃지 — 상세는 하단 패널이 표시(2026-12-17 사용자 보고).
+const NARROW_MQ = matchMedia("(max-width:600px)");
+const dotColor = (cid) => {
+  const ci = calIndex(cid);
+  return ci >= 0 ? CAL_COLORS[ci % CAL_COLORS.length] : "#8899aa";
+};
+
 function cellHTML(dt, out, evs, kds, td, sel) {
   const ds = `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
   const dow = dt.getDay();
   const dayEvs = evs.filter((e) => coversDate(e, ds));
   const dayKds = kds.filter((k) => k.date === ds || (k.recurring && (k.date || "").slice(5) === ds.slice(5)));
-  const evHtml = dayEvs.slice(0, 3).map((e) => {
-    const ci = calIndex(e.calendar_id);
-    return `<div class="ev" data-ev="${esc(e.id)}" data-cal="${ci}" title="${esc(e.summary)}">${(e.attachments && e.attachments.length) ? "📎" : ""}${esc(e.summary || "(제목없음)")}</div>`;
-  }).join("");
-  const kdHtml = dayKds.map((k) => `<div class="ev kd">🎉 ${esc(k.label)} <span class="tag">${esc(k.dday || "")}</span></div>`).join("");
-  const more = (dayEvs.length > 3) ? `<div class="tag">+${dayEvs.length - 3}</div>` : "";
+  const narrow = NARROW_MQ.matches;
+  const evHtml = narrow
+    ? (dayEvs.length ? `<div class="evdots">${dayEvs.slice(0, 4).map((e) => `<span class="cal-dot" style="background:${dotColor(e.calendar_id)}" title="${esc(e.summary || "(제목없음)")}${(e.attachments && e.attachments.length) ? " 📎" : ""}"></span>`).join("")}${dayEvs.length > 4 ? `<span class="more">+${dayEvs.length - 4}</span>` : ""}</div>` : "")
+    : dayEvs.slice(0, 3).map((e) => {
+        const ci = calIndex(e.calendar_id);
+        return `<div class="ev" data-ev="${esc(e.id)}" data-cal="${ci}" title="${esc(e.summary)}">${(e.attachments && e.attachments.length) ? "📎" : ""}${esc(e.summary || "(제목없음)")}</div>`;
+      }).join("");
+  const kdHtml = narrow
+    ? (dayKds.length ? `<div class="evdots"><span class="more" title="${esc(dayKds.map((k) => k.label).join(", "))}">🎉${dayKds.length > 1 ? dayKds.length : ""}</span></div>` : "")
+    : dayKds.map((k) => `<div class="ev kd">🎉 ${esc(k.label)} <span class="tag">${esc(k.dday || "")}</span></div>`).join("");
+  const more = (!narrow && dayEvs.length > 3) ? `<div class="tag">+${dayEvs.length - 3}</div>` : "";
   const cls = ["cal-cell", out ? "out" : "", ds === td ? "today" : "", ds === sel ? "sel" : ""].filter(Boolean).join(" ");
   const col = dow === 0 ? "color:#c0392b" : dow === 6 ? "color:#2b6cb0" : "";
   return `<div class="${cls}" data-date="${ds}"><div class="dnum" style="${col}">${dt.getDate()}</div>${kdHtml}${evHtml}${more}</div>`;

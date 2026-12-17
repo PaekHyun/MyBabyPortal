@@ -103,7 +103,7 @@ async function enPages(st) {
       }).join("") : "") + `</div>`;
   }).join("");
   body.innerHTML = `
-    <div class="grid" style="grid-template-columns:minmax(0,1fr) 320px;gap:12px">
+    <div class="en-study">
       <div>
         <div class="card" style="margin-bottom:12px">
           <div class="row" style="justify-content:space-between">
@@ -471,7 +471,7 @@ async function enVocab(st) {
       (open ? groups[k].slice().sort((a, b) => (a.word || "").localeCompare(b.word || "")).map((w) => `<div style="margin-left:12px"><button class="ghost" data-vocab="${w.id}" style="padding:1px 4px;text-align:left;overflow-wrap:anywhere;${ENVSEL === w.id ? "color:var(--accent)" : ""}">${esc(w.word)}</button></div>`).join("") : "") + `</div>`;
   }).join("") || "<div class='muted'>저장한 단어가 없습니다.</div>";
   body.innerHTML = `
-    <div class="grid" style="grid-template-columns:1fr 240px;gap:12px">
+    <div class="en-study2">
       <div>
         <div class="card"><h3>📖 단어 사전</h3>
           <div class="row"><input class="grow" id="enDictQ" placeholder="한글 또는 영어 (예: 요구하다 / require)"><button class="primary" id="enDictGo">검색</button></div>
@@ -528,7 +528,7 @@ async function enVocab(st) {
 
   async function renderStudy(w) {
     const box = $("#enStudy");
-    if (!w) { box.innerHTML = `<div class="muted">오른쪽 단어장에서 단어를 선택하세요.</div>`; return; }
+    if (!w) { box.innerHTML = `<div class="muted">단어장에서 단어를 선택하세요.</div>`; return; }
     let det;
     try { det = await api(`/english/vocabulary/${w.id}/detail`); } catch (e) { det = { word: w.word, meanings: [], en_defs: [] }; }
     box.innerHTML = `<div class="row" style="justify-content:space-between">

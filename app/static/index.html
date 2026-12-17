@@ -22,6 +22,8 @@
   nav button.active{background:var(--accent);color:#fff;border-color:var(--accent);box-shadow:0 2px 6px rgba(255,154,118,.35)}
   main{padding:22px;max-width:1120px;margin:0 auto}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+  .en-study{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px}
+  .en-study2{display:grid;grid-template-columns:1fr 240px;gap:12px}
   .card{background:var(--card);border:3px solid var(--line);border-radius:24px;padding:20px;box-shadow:0 8px 20px rgba(93,64,55,.06)}
   .card h3{margin:0 0 10px;font-size:15px;color:var(--sub);font-weight:700}
   .big{font-size:24px;font-weight:800}
@@ -63,6 +65,7 @@
   dialog .body{padding:20px}
   .search-hero{text-align:center;padding:36px 0}
   .search-hero input{max-width:520px;font-size:18px;padding:14px 18px;border-radius:999px}
+  .ssort-row{justify-content:center}
   .daypicker{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
   .searchbox{display:flex;gap:8px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:6px 8px 6px 18px}
   .searchbox input{border:0;flex:1;font-size:16px;background:transparent}
@@ -72,10 +75,10 @@
   .cal-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
   .cal-bar .m{font-size:20px;font-weight:800;min-width:150px}
   .cal-bar button.sw{width:34px;height:34px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font-size:16px}
-  .cal-week{display:grid;grid-template-columns:repeat(7,1fr)}
+  .cal-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
   .cal-week div{padding:8px 4px;text-align:center;font-size:12px;color:var(--sub);font-weight:600}
   .cal-week .sun{color:#c0392b}.cal-week .sat{color:#2b6cb0}
-  .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+  .cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
   .cal-cell{min-height:96px;border:1px solid var(--line);border-radius:16px;padding:6px 7px;background:#fff;cursor:pointer;overflow:hidden;transition:transform .12s, box-shadow .12s}
   .cal-cell:hover{box-shadow:0 6px 16px rgba(93,64,55,.08);transform:translateY(-2px)}
   .cal-cell.out{opacity:.45}
@@ -98,6 +101,35 @@
   .cal-dot{width:10px;height:10px;border-radius:50%;display:inline-block}
   .cal-side{display:grid;grid-template-columns:3fr 1fr;gap:16px;align-items:start}
   @media(max-width:760px){.cal-side{grid-template-columns:1fr}.cal-cell{min-height:70px}.cal-cell .ev{font-size:10px}}
+  /* ── 모바일(≤600px) — 폰 화면 전용. PC·태블릿(768px 이상)은 기존 레이아웃 유지 ──
+     2026-12-17: 사용자가 보고한 짤림 수정(입력이 박스보다 큼, 영어 2컬럼 겹침, 탭바 줄줄이 적층 등) */
+  @media (max-width:600px){
+    header{flex-direction:column;align-items:stretch;gap:8px;padding:10px 14px}
+    header h1{font-size:18px}
+    nav{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+    nav::-webkit-scrollbar{display:none}
+    nav button{flex:0 0 auto;white-space:nowrap}
+    main{padding:12px}
+    .card{padding:14px;border-radius:18px}
+    /* form control는 컨테이너를 넘지 않게 — flex 축소 허용 + max-width */
+    input,select,textarea{max-width:100%;min-width:0}
+    .row>*{flex:0 1 auto}
+    .row .grow{flex:1 1 120px}
+    /* 캘린더: 칸을 작게 — 제목은 calendar.js가 점 뱃지로 그림 */
+    .cal-cell{min-height:56px;padding:4px 5px}
+    .cal-grid{gap:4px}
+    .cal-week div{padding:6px 2px;font-size:11px}
+    .cal-bar .m{min-width:0;font-size:17px}
+    .evdots{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px;align-items:center}
+    .evdots .cal-dot{width:8px;height:8px}
+    .evdots .more{font-size:10px;color:var(--sub)}
+    /* 검색: 입력창은 가로 전부, 정렬 콤보는 왼쪽 정렬 */
+    .search-hero{padding:16px 0}
+    .search-hero input{width:100%;max-width:100%;font-size:16px;padding:12px 16px}
+    .ssort-row{justify-content:flex-start}
+    /* 영어 학습·단어: 2컬럼 → 1컬럼 적층 */
+    .en-study,.en-study2{grid-template-columns:1fr}
+  }
   .att{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--line)}
   .ambient{position:fixed;inset:0;background:#15171b;z-index:50;display:none;align-items:center;justify-content:center}
   .ambient img{max-width:100%;max-height:100%}
@@ -116,6 +148,6 @@
 
 <div class="ambient" id="ambient"><img id="ambientImg" alt="" /><div class="dday" id="ambientDday"></div></div>
 
-<script type="module" src="/static/js/main.js?v=112"></script>
+<script type="module" src="/static/js/main.js?v=113"></script>
 </body>
 </html>

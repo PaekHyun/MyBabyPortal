@@ -40,4 +40,6 @@ async function route() {
   if (key !== "board" && window._sse) { window._sse.close(); window._sse = null; }
 }
 window.addEventListener("hashchange", route);
+// 모바일 브레이크포인트(≤600px) 경계를 넘으면 현재 뷰 재렌더 — 점 뱃지·컬럼 적층 등이 폭에 의존
+matchMedia("(max-width:600px)").addEventListener("change", () => route());
 route();
