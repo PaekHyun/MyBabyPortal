@@ -34,11 +34,11 @@ export async function viewParents() {
   const sp = sel.split("-");
   const rows = dayList.map((e) => {
     const cover = (e.media || []).find((m) => m.id === e.cover_media_id && m.kind === "photo") || (e.media || []).find((m) => m.kind === "photo");
-    // 모바일 미리보기: 음성·영상 인라인 재생(데스크톱은 태그만 유지 — 재생은 수정창에 있음)
-    const players = narrow ? [
+    // 미리보기 인라인 재생기 (모바일·데스크톱 동일): 음성·영상 첨부를 바로 재생
+    const players = [
       ...(e.media || []).filter((m) => m.kind === "voice").map((x) => `<audio controls preload="metadata" src="${API}/diary-parents/media/${x.id}" style="width:100%;margin-top:6px"></audio>`),
       ...(e.media || []).filter((m) => m.kind === "video").map((x) => `<video controls preload="metadata" src="${API}/diary-parents/media/${x.id}" style="max-width:100%;border-radius:10px;margin-top:6px"></video>`),
-    ].join("") : "";
+    ].join("");
     return `<li data-open="${e.id}" style="cursor:pointer">
       <span class="pill">${esc(e.author)}</span> ${esc(e.mood || "")} <b>${esc(e.title || "")}</b>
       ${cover ? `<div class="kid-cover"><img class="thumb" data-src="${API}/diary-parents/media/${cover.id}" src="${API}/diary-parents/media/${cover.id}" style="max-height:160px"></div>` : ""}

@@ -53,11 +53,11 @@ export async function viewKid() {
     const imgHtml = cover
       ? `<div class="kid-img"><img class="thumb" data-src="${API}/diary-kid/media/${cover.disp.id}" src="${API}/diary-kid/media/${cover.disp.id}"></div>`
       : `<span class="muted">사진 없음</span>`;
-    // 모바일 미리보기: 음성·영상 인라인 재생(데스크톱은 태그만 유지 — 재생은 수정창에 있음)
-    const players = narrow ? [
+    // 미리보기 인라인 재생기 (모바일·데스크톱 동일): 음성·영상 첨부를 바로 재생
+    const players = [
       ...(e.media || []).filter((x) => x.role === "voice").map((x) => `<audio controls preload="metadata" src="${API}/diary-kid/media/${x.id}" style="width:100%;margin-top:6px"></audio>`),
       ...(e.media || []).filter((x) => x.role === "video").map((x) => `<video controls preload="metadata" src="${API}/diary-kid/media/${x.id}" style="max-width:100%;border-radius:10px;margin-top:6px"></video>`),
-    ].join("") : "";
+    ].join("");
     return `<li data-open="${e.id}" style="cursor:pointer"><div class="kid-cover"><b>${esc(e.title || "그림일기")}</b></div>
       <div class="kid-imgs">${imgHtml}</div>
       <span class="tag">${(e.media || []).some((x) => x.role === "voice") ? "🎙 음성 " : ""}${(e.media || []).some((x) => x.role === "video") ? "🎬 영상" : ""}</span>${players}</li>`;

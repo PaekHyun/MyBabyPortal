@@ -256,3 +256,7 @@ pip install azure-cognitiveservices-speech     # 선택 — 미설치면 폴백 
 - 구현: 이력 행 인라인 스타일 → `.att-row`/`.att-date`/`.att-score`/`.att-text`/`.att-fb`/`.att-det` 클래스(`index.html` 베이스 + ≤600 오버라이드). 인식 텍스트의 `min-width:auto`(min-content)가 그리드 컬럼을 신장시켜 따라읽기(긴 텍스트)에서 가로 넘침 → `min-width:0` + `.en-study`를 `minmax(0,1fr)`로.
 - 📊 상세 패널(결과 카드와 공용 `paBars`/`paWordChips`)은 390px에서 막대·칩 래핑으로 넘침 없음(실측 right ≤ viewport).
 - 검증: 390px scan n=0·pageScroll false, 데스크톱 1280px 회귀 zero(flex 행·nowrap·100px·2컬럼). `main.js?v=114`
+
+### 데스크톱 이력 텍스트 줄바꿈 (2026-12-17 2차)
+
+- 데스크톱 지난 시도 행의 인식 텍스트 `.att-text`: `white-space:nowrap` + `text-overflow:ellipsis`(긴 텍스트 `...` 잘림) → **`white-space:normal` + `overflow-wrap:anywhere`로 줄바꿈 전체 표시**(모바일 적층과 동일한 가독성). 행의 flex 레이아웃(날짜+태그+점수+텍스트+버튼)은 유지 — 텍스트만 여러 줄로 신장.
