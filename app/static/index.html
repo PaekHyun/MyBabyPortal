@@ -16,6 +16,8 @@
   body{margin:0;font-family:"Paperlogy",system-ui,-apple-system,"Malgun Gothic",sans-serif;background:var(--bg);color:var(--ink);font-weight:400;letter-spacing:-.01em}
   header{display:flex;align-items:center;gap:14px;padding:16px 24px;background:#fffdf9;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
   header h1{font-size:22px;margin:0;font-weight:800;letter-spacing:-.02em;color:var(--accent)}
+  header h1#brand{cursor:pointer;user-select:none;transition:opacity .15s}
+  header h1#brand:hover{opacity:.7}
   nav{display:flex;flex-wrap:wrap;gap:6px}
   nav button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 14px;cursor:pointer;font-size:14px;font-family:inherit;font-weight:600;color:#3c3c46;transition:.15s}
   nav button:hover{background:var(--accent-soft);border-color:var(--accent-soft)}
@@ -154,13 +156,13 @@
 </head>
 <body>
 <header>
-  <h1>🏠 MyBabyPortal</h1>
+  <h1 id="brand" title="홈으로 이동">🏠 MyBabyPortal</h1>
   <nav id="tabs"></nav>
 </header>
 <main id="view"></main>
 
 <div class="ambient" id="ambient"><img id="ambientImg" alt="" /><div class="dday" id="ambientDday"></div></div>
 
-<script type="module" src="/static/js/main.js?v=120"></script>
+<script type="module" src="/static/js/main.js?v=121"></script>
 </body>
 </html>
