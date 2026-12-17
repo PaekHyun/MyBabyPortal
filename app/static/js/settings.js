@@ -244,7 +244,7 @@ export async function viewSettings() {
     async function renderLlmScope() {
       const tabs = $("#llmScopeTabs");
       tabs.innerHTML = "";
-      for (const [k, label] of [["common", "공통"], ["read", "📖 따라읽기(번역)"], ["picture", "🖼 그림보고 말하기"], ["eval", "🌱 성장 평가"]]) {
+      for (const [k, label] of [["common", "공통"], ["read", "📖 따라읽기(번역)"], ["picture", "🖼 그림보고 말하기"]]) {
         const b = el(`<button class="${k === llmScope ? "active" : ""}">${label}</button>`);
         b.onclick = () => { llmScope = k; window._llmScope = k; renderLlmScope(); };
         tabs.appendChild(b);
@@ -412,6 +412,18 @@ export async function viewSettings() {
     // 성장 탭 — 과목 관리: 추가·수정·기준값. 자동 과목(포털 녹음)은 이름·종류·삭제 고정, 기준값만 조정.
     const subs = await api("/progress/subjects");
     const KINDS = [["minutes", "분"], ["books", "권"], ["count", "개"]];
+    // 성장 평가 LLM 카드 행 — 1·2·3순위 순차 폴백 (llm_eval_* 키, 영어 학습 LLM 용도와 동일 체계)
+    const _engSelP = (idv, eng) => `<select id="${idv}" style="width:210px">${[["none", "없음"], ["groq", "Groq (무료)"], ["gemini", "Google Gemini"], ["openai", "OpenAI 호환(자체 서버)"], ["ollama", "Ollama(로컬/원격)"]].map(([v, l]) => `<option value="${v}" ${eng === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+    const evalRows = [1, 2, 3].map((n) => {
+      const s = n === 1 ? "" : String(n);
+      return `<div class="row" style="margin-top:8px"><span class="muted" style="width:56px">${n}순위</span>
+        ${_engSelP("setLlmEng_eval" + s, st["llm_eval_engine" + s] || "none")}
+        <input id="setLlmKey_eval${s}" type="password" style="width:140px" placeholder="${st["llm_eval_key_set" + s] ? "키 설정됨" : "API 키"}" />
+        <input id="setLlmModel_eval${s}" style="width:120px" placeholder="모델(선택)" value="${esc(st["llm_eval_model" + s] || "")}" /></div>
+        <div class="row" style="margin-top:4px"><span style="width:56px"></span><input id="setLlmBase_eval${s}" class="grow" placeholder="base_url(선택) 예: http://<server-ip>:8000/v1" value="${esc(st["llm_eval_base_url" + s] || "")}" />
+        <button class="ghost" id="setLlmTest_eval${s}" style="margin-left:6px;white-space:nowrap" title="현재 입력값 기준으로 이 순위의 연결을 테스트합니다">🧪 테스트</button></div>
+        <div class="row" style="margin-top:2px"><span style="width:56px"></span><span class="muted" id="setLlmTestRes_eval${s}" style="font-size:12px;word-break:break-all"></span></div>`;
+    }).join("");
     body.innerHTML = `<div class="card"><h3>성장 · 과목 관리</h3>
       <div class="muted" style="margin-top:4px">기준값 = 과목별 하루 표준. <b>모든 과목이 기준을 채우면 1.0(만근)</b> — 과목 수로 나눠서 그려져요. 예: 독서(기준 5권) +1권 = 독서 막대의 1/5 추가.</div>
       <div id="pgSubjList" style="margin-top:10px"></div>
@@ -425,7 +437,11 @@ export async function viewSettings() {
       </div>
       <div class="muted" style="margin-top:4px;font-size:12px">🎙 자동 과목(영어 말하기)은 포털 녹음 시간이 매일 합산돼요 — 이름·종류·삭제는 고정, 기준값만 조정.</div>
       <div id="pgMsg" class="muted" style="margin-top:8px"></div></div>
-    <div class="card" style="margin-top:12px"><div class="muted">🤖 <b>성장 평가 LLM</b>(잘한 과목·부족한 과목·내일 제안을 코치 말투로 분석)은 <b>설정 → 영어 학습 → LLM 용도 → 🌱 성장 평가</b> 탭에서 지정해요 — 1·2·3순위 순차 폴백 지원, 엔진이 <b>없음</b>이면 <b>공통 LLM</b>을 사용합니다.</div></div>`;
+    <div class="card" style="margin-top:12px"><h3>🤖 성장 평가 LLM <span class="muted" style="font-size:12px;font-weight:400">— 3단계 순차 폴백</span></h3>
+      <div class="muted" style="margin-top:4px">성장 평가(잘한 과목·부족한 과목·내일 제안을 코치 말투로 분석)는 <b>1순위 → 2순위 → 3순위 → 공통 LLM</b> 순서로 시도해요. 순위별 엔진이 <b>없음</b>이면 그 순위는 <b>공통 LLM</b>(영어 학습)을 사용합니다.</div>
+      ${evalRows}
+      <div class="row" style="margin-top:10px"><button class="primary" id="pgLlmSave">💾 저장</button><span class="muted" id="pgLlmMsg" style="margin-left:8px"></span></div>
+      <div class="muted" style="margin-top:6px">예시 · 자체 서버(OpenAI 호환): base_url <code>http://&lt;server-ip&gt;:8000/v1</code>, 키 불필요 · Groq/Gemini: 키만 · Ollama(네이티브): base_url <code>http://&lt;host&gt;:11434</code></div></div>`;
     const reload = async () => { const r = await api("/progress/subjects"); subs.subjects = r.subjects; renderList(); };
     const renderList = () => {
       $("#pgSubjList").innerHTML = (subs.subjects || []).map((s) => `
@@ -473,6 +489,52 @@ export async function viewSettings() {
         $("#pgMsg").textContent = "추가했어요 ✓";
         await reload();
       } catch (e) { $("#pgMsg").textContent = "추가 실패: " + (e.message || e); }
+    };
+    // ── 🧪 성장 평가 LLM 순위별 테스트 — 현재 폼 입력값 기준(키 빈칸 = 저장된 키 사용) ──
+    [1, 2, 3].forEach((n) => {
+      const s = n === 1 ? "" : String(n);
+      const b = $(`#setLlmTest_eval${s}`);
+      if (!b) return;
+      b.onclick = async () => {
+        const res = $(`#setLlmTestRes_eval${s}`);
+        b.disabled = true;
+        if (res) res.textContent = "⏳ 테스트 중…(최대 60초)";
+        try {
+          const r = await api("/settings/test-llm", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              scope: "eval", rank: n,
+              overrides: {
+                engine: ($(`#setLlmEng_eval${s}`) || {}).value || "none",
+                api_key: ($(`#setLlmKey_eval${s}`) || {}).value || "",
+                model: ($(`#setLlmModel_eval${s}`) || {}).value || "",
+                base_url: ($(`#setLlmBase_eval${s}`) || {}).value || "",
+              },
+            }),
+          });
+          if (res) res.textContent = r.ok
+            ? `✅ ${r.engine}${r.model ? " · " + r.model : ""} 연결 성공 — ${r.ms}ms${r.vision ? " · 비전(이미지) 테스트" : ""} · 응답: ${String(r.reply || "").slice(0, 40)}${r.note ? " — " + r.note : ""}`
+            : `❌ ${r.reason === "not_configured" ? "엔진 미선택" : r.reason === "no_credentials" ? "API 키 없음" : "호출 실패"}${r.ms ? " — " + r.ms + "ms" : ""} — ${r.detail || ""}${r.note ? " — " + r.note : ""}`;
+        } catch (e) {
+          if (res) res.textContent = "❌ 테스트 요청 실패: " + (e.message || e);
+        } finally { b.disabled = false; }
+      };
+    });
+    // ── 💾 성장 평가 LLM 저장 — llm_eval_* 1·2·3순위 (키 빈칸 = 기존 키 유지) ──
+    $("#pgLlmSave").onclick = async () => {
+      const pl = {};
+      for (const n of [1, 2, 3]) {
+        const s = n === 1 ? "" : String(n);
+        pl["llm_eval_engine" + s] = $(`#setLlmEng_eval${s}`).value;
+        const k = $(`#setLlmKey_eval${s}`).value.trim(); if (k) pl["llm_eval_api_key" + s] = k;
+        pl["llm_eval_model" + s] = $(`#setLlmModel_eval${s}`).value.trim();
+        pl["llm_eval_base_url" + s] = $(`#setLlmBase_eval${s}`).value.trim();
+      }
+      try {
+        await _putSettings(pl);
+        $("#pgLlmMsg").textContent = "저장했습니다.";
+        setTimeout(() => { const m = $("#pgLlmMsg"); if (m) m.textContent = ""; }, 2500);
+      } catch (e) { $("#pgLlmMsg").textContent = "저장 실패: " + (e.message || e); }
     };
   } else {
     body.innerHTML = `<div class="card"><div class="muted">준비 중입니다. 추후 수정 예정.</div></div>`;
