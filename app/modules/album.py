@@ -105,7 +105,10 @@ def export(payload: dict):
             put_text(f"{r['diary_date']}  {r['title'] or ''}")
             if r["note"]:
                 put_text(r["note"], 10)
-            for m in db.query("SELECT rel_path FROM diary_kid_media WHERE entry_id=? AND role IN ('cropped','original')",
+            # 크롭본 우선: 같은 그룹에 original+cropped가 있으면 cropped만 (앨범 중복 사진 방지, 2026-12-17)
+            for m in db.query("SELECT rel_path FROM diary_kid_media m WHERE m.entry_id=? AND m.role IN ('cropped','original') "
+                              "AND NOT EXISTS (SELECT 1 FROM diary_kid_media x WHERE x.entry_id=m.entry_id "
+                              "AND x.group_id=m.group_id AND x.role='cropped' AND x.id<>m.id)",
                               (r["id"],)):
                 put_photo(m["rel_path"])
 

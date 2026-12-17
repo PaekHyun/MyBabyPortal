@@ -203,6 +203,8 @@
 - **파일명**: `exports/album_<시작>_<끝>.pdf` → **`exports/연간앨범 내보내기 <YYYYMMDD-HHMMSS>-<시작>-<끝>_Album.pdf`** (생성시간-시작날짜-끝날짜). 기존 내보내기는 rel_path 저장분이라 그대로 동작.
 - **다운로드명**: 고정 `filename="album.pdf"` → rel_path basename. 한글 파일명은 헤더 latin-1 한계로 500 → `utils.file_response`가 RFC 5987(`filename*=UTF-8''` percent-encoding + ASCII fallback)으로 처리.
 - 검증: export 200(신규 형식 파일) / download 200(filename* 디코딩 = 한글 원본, 바이트 disk 일치) / delete 200(행+파일, 재시도 404) / UI ✕ → 이력 "없음" + exports 디렉터리 빔.
+- **생성 피드백(2026-12-17 추가)**: "PDF 생성" 버튼 → 비활성 + "PDF 생성 중…" → 성공 시 "생성 완료 ✓" → 1.2초 후 버튼 원복 + 이력 refresh(viewAlbum을 setTimeout 안에 — 즉시 re-render가 피드백을 지우던 교훈 적용). 실패 시 "실패" + alert. 실측: 사진 26장 export 0.45초(사진 수에 비례 증가).
+- **크롭본 우선(중복 사진 방지)**: 아이 일기 미디어 쿼리 `role IN ('cropped','original')`에 NOT EXISTS 조건 추가 — 같은 group에 original+cropped가 모두 있으면 **cropped만** 수록. 기존에는 원근 보정이 성공한 사진이 원본+보정본 2행씩 있어 PDF에 같은 그림이 2장씩 들어갔음. **원본 파일 보존 원칙(모듈 3 §4.2 "원본은 항상 보존")은 그대로** — 앨범 수록만 보정본 우선. 보정 실패/구데이터(original-only)는 original 유지. 검증: 그룹 entry → cropped만 / original-only → original 유지 / export 200.
 
 ## 15. 참고
 - roadmap: [roadmap.md](roadmap.md) §2.10 · §3 · §4(P12) · §5.1(#11) · §7
