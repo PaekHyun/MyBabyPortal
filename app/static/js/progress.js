@@ -106,9 +106,9 @@ export async function viewProgress() {
   const ev = evalJ.evaluation;
   let evalHtml;
   if (ev && ev.text) {
-    evalHtml = `<div style="font-weight:700;margin-bottom:3px">📝 성장 평가 <span class="muted" style="font-weight:400;font-size:12px">(${esc((ev.created_at || "").slice(5, 16).replace("T", " "))} 생성)</span></div>
+    evalHtml = `<div style="font-weight:700;margin-bottom:3px">📝 성장 평가 <span class="muted" style="font-weight:400;font-size:13px">(${esc((ev.created_at || "").slice(5, 16).replace("T", " "))} 생성)</span></div>
       <div>${esc(ev.text)}</div>
-      <div style="margin-top:6px"><button class="ghost" id="pgEvalGen" data-regen="1" style="font-size:12px;padding:2px 10px">🔄 다시 생성</button></div>`;
+      <div style="margin-top:6px"><button class="ghost" id="pgEvalGen" data-regen="1" style="font-size:13px;padding:2px 10px">🔄 다시 생성</button></div>`;
   } else if (evalJ.llm_ready) {
     evalHtml = `<div class="muted" style="margin-bottom:6px">아직 평가가 없어요 — LLM이 하루 기록을 분석해서 코멘트를 만들어 드려요.</div>
       <button class="primary" id="pgEvalGen" style="font-size:13px">✨ 평가 생성</button>`;
@@ -139,7 +139,7 @@ export async function viewProgress() {
         </span>
       </div>
       <div class="muted" style="margin:6px 0 8px;font-size:13px">기간 합계 <b>${fmt(sumT)}</b> · 일평균 <b>${fmt(avgT)}</b> (1.0 = 모든 과목 만근) — 막대에 마우스를 올리면 과목별 상세</div>
-      <div id="pgEval" style="margin:0 0 10px;padding:10px 13px;background:#f2f7f1;border:1px solid #d9e6d5;border-radius:12px;font-size:14px;line-height:1.6">${evalHtml}</div>
+      <div id="pgEval" style="margin:0 0 10px;padding:10px 13px;background:#f2f7f1;border:1px solid #d9e6d5;border-radius:12px;font-size:16px;line-height:1.6">${evalHtml}</div>
       ${anyData ? chartSvg(cdays) : `<div class="muted" style="padding:30px 0;text-align:center">아직 기록이 없어요 — 위에서 오늘 공부를 입력해 보세요! 🌱</div>`}
       <div class="row" style="flex-wrap:wrap;gap:10px;margin-top:8px">
         ${subjects.map((s, j) => `<span class="muted" style="display:inline-flex;align-items:center;gap:4px;font-size:13px">
