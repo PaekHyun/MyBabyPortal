@@ -149,6 +149,23 @@ async def _warmup_ocr():
     threading.Thread(target=_warm, daemon=True).start()
 
 
+@app.on_event("startup")
+async def _heal_bad_crops_bg():
+    """무검증 크롭 시절의 불량 산물(모자이크처럼 보이는 cropped)을 백그라운드로 1회 제거. 원본·썸네일 보존."""
+    import threading
+
+    def _run():
+        try:
+            from .modules import diary_kid
+            n = diary_kid.heal_bad_crops()
+            if n:
+                print(f"[kid] 불량 cropped 산물 {n}건 제거(원본 보존)", flush=True)
+        except Exception:  # noqa: BLE001
+            pass
+
+    threading.Thread(target=_run, daemon=True).start()
+
+
 @app.get("/api/health")
 def health():
     return {"ok": True, "version": __version__}

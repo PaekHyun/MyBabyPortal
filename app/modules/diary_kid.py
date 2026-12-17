@@ -71,12 +71,67 @@ def _try_crop(data: bytes) -> bytes | None:
         quad = find_book_corners(img)
         if quad is None:
             return None
+        # 불량 탐지 거부(2026-12-17 보정): 책이 아닌 사진(그림·밝은 물체)에서 오탐하면
+        # Tiny 왜곡 출력 → 모자이크로 보임. 귀퉁이 이미지 밖 / 검출 면적 < 20% / 출력 < 0.45배면 거부 → original_only.
+        H, W = img.shape[:2]
+        qx, qy = quad[:, 0], quad[:, 1]
+        if (qx.min() < -0.05 * W or qx.max() > 1.05 * W
+                or qy.min() < -0.05 * H or qy.max() > 1.05 * H):
+            return None
+        quad_area = 0.5 * abs(float(np.dot(qx, np.roll(qy, -1)) - np.dot(qy, np.roll(qx, -1))))
+        if quad_area < 0.20 * W * H:
+            return None
         out = warp_book(img, quad)
+        oh, ow = out.shape[:2]
+        if ow < 0.45 * W or oh < 0.45 * H:
+            return None
         import cv2 as _cv2
         ok, buf = _cv2.imencode(".jpg", out)
         return buf.tobytes() if ok else None
     except Exception:
         return None
+
+
+def heal_bad_crops() -> int:
+    """기존 불량 cropped 행+파일 제거 (검증 없던 시절의 오탐 산물).
+
+    기준 = _try_crop 검증과 동일: cropped 출력이 원본 대비 폭/높이 0.45배 미만 또는 면적 20% 미만.
+    원본이 없는 NULL-group row는 절대 하한(짧은 변 400px 미만) 사용. 원본·썸네일은 절대 보존 — 파생물만 제거.
+    """
+    from PIL import Image
+    rows = db.query("SELECT id, role, rel_path, group_id FROM diary_kid_media WHERE role IN ('cropped','original')")
+    originals = {}
+    for r in rows:
+        if r["role"] == "original" and r["group_id"] is not None:
+            originals[r["group_id"]] = r["rel_path"]
+    removed = 0
+    for r in rows:
+        if r["role"] != "cropped":
+            continue
+        fp = utils.abs_path(r["rel_path"])
+        bad = False
+        try:
+            if not os.path.exists(fp):
+                bad = True                       # 죽은 row (파일 이미 없음)
+            else:
+                cw, ch = Image.open(fp).size
+                op = originals.get(r["group_id"]) if r["group_id"] is not None else None
+                if op:
+                    ofp = utils.abs_path(op)
+                    if os.path.exists(ofp):
+                        ow0, oh0 = Image.open(ofp).size
+                        bad = (cw < 0.45 * ow0 or ch < 0.45 * oh0
+                               or cw * ch < 0.20 * ow0 * oh0)
+                else:
+                    bad = min(cw, ch) < 400      # 원본 비교 불가 → 절대 하한
+        except Exception:  # noqa: BLE001
+            bad = False                          # 파일 읽기 실패면 건드리지 않음
+        if bad:
+            with db.tx() as c:
+                c.execute("DELETE FROM diary_kid_media WHERE id=?", (r["id"],))
+            utils.delete_file(r["rel_path"])
+            removed += 1
+    return removed
 
 
 # ── 구글 캘린더 미러(아이 일기 = 종일 일정) ──────────────
