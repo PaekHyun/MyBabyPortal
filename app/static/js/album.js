@@ -27,7 +27,7 @@ export async function viewAlbum() {
         <input type="date" id="pgExpFrom" /><input type="date" id="pgExpTo" />
         <button class="primary" id="pgExpGo">PDF 생성</button>
       </div>
-      <div class="muted">성장 그래프와 매일의 LLM 평가를 기간별로 내보냅니다 — <b>월간</b>=달력월별 그래프, <b>주간</b>=월~일 주별 그래프. PDF는 표지(요약) → 그래프 모음(전체 한눈에) → 그래프+평가(기간별 차트와 그 기간의 평가) 순서로 구성돼요. 이미 생성된 평가만 포함해요.</div>
+      <div class="muted">성장 그래프와 매일의 LLM 평가를 기간별로 내보냅니다 — <b>월간</b>=달력월별 그래프, <b>주간</b>=월~일 주별 그래프. PDF는 표지(요약) 후 기간별로 [그래프 + 그 기간의 매일 평가]가 바로 이어지는 구성이에요. 이미 생성된 평가만 포함해요.</div>
     </div>
     <div class="card"><h3>내보내기 이력</h3><ul>${d.exports.map((x) => `<li>${esc(expTag(x))} ${esc(x.date_from)} ~ ${esc(x.date_to)} <span class="tag">${x.bytes || 0}bytes</span> <a href="${API}/album/export/${x.id}/download">다운로드</a> <button class="ghost" data-aldel="${x.id}" title="이력 삭제(PDF 파일도 함께 삭제)" style="color:var(--warn)">✕</button></li>`).join("") || "<li class='muted'>없음</li>"}</ul></div>`;
   $("#alGo").onclick = async (ev) => {

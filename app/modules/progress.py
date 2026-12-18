@@ -372,7 +372,7 @@ def _xml_escape(s: str) -> str:
 
 @router.post("/export")
 def export_growth(payload: dict):
-    """성장 내보내기 PDF — 표지(요약) → 그래프 모음(기간별 차트) → 그래프+평가(기간별 쌍).
+    """성장 내보내기 PDF — 표지(요약) → 기간별 [그래프 + 그 기간의 매일 평가] (interleaved).
     album_exports에 저장(modules='progress')되어 앨범 탭 내보내기 목록에 노출된다.
     평가는 이미 생성된 것만 포함(새 평가 생성 안 함 — 비파괴)."""
     import io
@@ -484,21 +484,8 @@ def export_growth(payload: dict):
         cv.drawString(lx + 4.0 * mm, ly - 0.5, s["name"])
         lx += 4.0 * mm + cv.stringWidth(s["name"], f_body, 8.5) + 5.5 * mm
 
-    # ── 섹션 A: 그래프 모음 (기간별 차트, 평가 없이) ──
-    for cs, ce in chunks:
-        cv.showPage()
-        section_tag("그래프 모음")
-        cv.setFont(f_bold, 15); cv.setFillColor(INK)
-        cv.drawString(M, h - 22 * mm, _chunk_label(mode, cs, ce))
-        days_c = daily(from_=cs.isoformat(), to=ce.isoformat())["days"]
-        _draw_growth_chart(cv, f_body, days_c, M + 9 * mm, h - 38 * mm - CH_H, PW - 18 * mm, CH_H)
-        rec = [d for d in days_c if d["total"] > 0]
-        avg_c = (sum(d["total"] for d in rec) / len(rec)) if rec else 0.0
-        cv.setFont(f_body, 9); cv.setFillColor(GRAY)
-        cv.drawString(M, h - 38 * mm - CH_H - 7 * mm,
-                      f"기록일 {len(rec)}일 · 평균 달성 {avg_c:.2f} (만근 1.0)")
-
-    # ── 섹션 B: 그래프 + 평가 (기간별 쌍 — 차트 아래 그 기간의 매일 평가) ──
+    # ── 본문: 그래프 + 평가 (기간별 쌍 — 차트 바로 아래 그 기간의 매일 평가) ──
+    # (2차 개정: '그래프 모음' 별도 섹션 제거 — 기간별 차트가 이미 본문에 있으므로 완전 중복)
     st_ev = ParagraphStyle("ev", fontName=f_body, fontSize=9.5, leading=14.5, textColor=INK)
     for cs, ce in chunks:
         cv.showPage()
@@ -526,7 +513,7 @@ def export_growth(payload: dict):
             yb -= ph_ + 3.5 * mm
         if not had:
             cv.setFillColor(GRAY); cv.setFont(f_body, 9.5)
-            cv.drawString(M + 3 * mm, yb - 4, "이 기간에는 생성된 평가가 없어요 — 성장 탭에서 '✨ 평가 생성'으로 채울 수 있어요.")
+            cv.drawString(M + 3 * mm, yb - 4, "이 기간에는 생성된 평가가 없어요 — 성장 탭에서 '평가 생성'으로 채울 수 있어요.")
 
     cv.showPage()  # 마지막 페이지 커밋 (NumberedCanvas 2-pass — album export와 동일)
     cv.save()
