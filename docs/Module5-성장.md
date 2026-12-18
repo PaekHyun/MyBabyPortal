@@ -66,8 +66,22 @@
 | GET | /daily?from&to | 일별 누적 — 과목별 value/units/ratio + total + subject_count (기본 최근 30일, 최대 400일) |
 | GET | /evaluation?date | 평가 캐시 조회 `{evaluation: {log_date,text,created_at}|null, llm_ready}` |
 | POST | /evaluate | 평가 생성(LLM) `{date, refresh?}` — 날짜별 캐시, 기록 변경 시 자동 무효화 |
+| POST | /export | 성장 내보내기 PDF `{mode: monthly\|weekly, date_from, date_to}` — `album_exports`에 저장(modules='progress')되어 앨범 탭 이력 목록에 노출 (2026-12-18) |
 
 검증: value ≥ 0 · baseline > 0 · kind ∈ {minutes, books, count} · 자동 과목 입력 거부 · 빈 이름 거부.
+
+### 성장 내보내기 (PDF — 앨범 통합 · 2026-12-18)
+
+`POST /progress/export` — 앨범 탭의 "성장 내보내기 (PDF)" 카드가 호출. **월간**(달력월별) 또는 **주간**(월~일 주별)으로 기간을 청크 분리(`_period_chunks`, from~to 클리핑)해서 PDF를 만든다.
+
+PDF 구조 (사용자 요청 — "전체도 보고 그래프마다 평가도 보기"):
+1. **표지** — 기간 · 모드 · 아이 이름(kid_name) · 요약(기간 일수/기록일/평가 포함 N일/기록일 평균 달성/과목 합계) · 과목 색 범례
+2. **그래프 모음** — 청크당 1페이지: 차트만 (전체 한눈에 보기)
+3. **그래프 + 평가** — 청크당 시작 1페이지: 같은 차트 아래 그 기간의 매일 평가(날짜·요일 + 전문, 이미 생성된 것만 — 새 평가 생성 안 함). 평가가 페이지를 넘기면 다음 페이지로 이어서 흐르고, 평가가 없으면 안내 문구.
+
+차트는 성장 탭 SVG와 동일 모델 — reportlab 스택 막대(일별 합 = 과목별 value÷baseline÷과목수), PALETTE 10색, 기준 1.0 점선(`#e8b4b8`), y그리드 0/0.5/1×niceMax. 저장은 `data/files/exports/성장 내보내기 {ts}-{from}-{to}_{월간|주간}.pdf`, 이력 행은 `album_exports(modules='progress', options_json={"mode": ...})` → 다운로드/삭제는 앨범 엔드포인트(`/album/export/{id}/download`, DELETE) 그대로 재사용. 페이지 번호 푸터는 album과 동일한 NumberedCanvas 2-pass(표지 제외, **마지막 페이지도 `cv.showPage()` 커밋 필수** — 누락 시 마지막 페이지 유실).
+
+검증(2026-12-18): 시드 데이터(logs 92·evaluations 6)로 월간(2청크) 5쪽·주간(4청크) 9쪽 생성 — 표지/section 태그/월 라벨/기준선/평가 날짜 헤더(11-24(화) 등) pypdf 텍스트 추출 전부 확인, 브라우저 UI 생성 + 이력 라벨 "성장 · 월간/주간" 렌더 확인, 시드·이력·PDF 삭제 후 행 수 스냅샷 차이 없음.
 
 ## 7. 데이터 모델
 
